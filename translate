@@ -96,6 +96,39 @@ def has_irony_flag(path: Path) -> bool:
         return False
     return bool(IRONY_FLAG_RE.search(match.group(1)))
 
+DESCRIPTION_RE = re.compile(r"^\s*description\s*:\s*\S+", re.MULTILINE)
+
+def has_description(path: Path) -> bool:
+    """Check if frontmatter contains a non-empty `description` field."""
+    text = path.read_text(encoding="utf-8")
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return False
+    return bool(DESCRIPTION_RE.search(match.group(1)))
+
+def ensure_source_description(
+        src: Path,
+        base_agy_cmd: list[str],
+        repo_root: Path,
+) -> bool:
+    """Generate and insert `description` into the Russian source file if missing."""
+    src_abs = repo_root / src
+    if has_description(src_abs):
+        return True
+
+    prompt = (
+        f"Read `{src}` (Russian). Its YAML frontmatter is missing a `description` field.\n"
+        f"Add a concise 1-sentence Russian `description` field into the YAML frontmatter of `{src}` "
+        f"summarizing the post, and write ONLY `{src}` without changing the body or other fields."
+    )
+    cmd = [*base_agy_cmd, "--model", MODEL_STD, "-p", prompt]
+    print(f"[META] Generating missing `description` in {src}", flush=True)
+
+    res = subprocess.run(cmd, cwd=repo_root, stdin=subprocess.DEVNULL, check=False)
+    if res.returncode != 0 or not has_description(src_abs):
+        print(f"[ERROR] Failed to generate `description` in {src}", file=sys.stderr)
+        return False
+    return True
 
 def build_prompt(
     src: Path,
@@ -125,7 +158,7 @@ def build_prompt(
         f"kernel/sysfs parameters, identifiers, or URLs (only translate Russian comments inside code if present).\n"
         f"5. Preserve Markdown/MDX structure, headings, tables, and image paths. "
         f"Rewrite internal blog links from `/{src_lang}/` to `/{dst_lang}/`.\n"
-        f"6. Do not run build commands or git commands; only write `{dst}`."
+        f"6. Do not run build commands or git commands; only write `{dst}`.\n"
     )
 
 
@@ -270,6 +303,10 @@ def main() -> int:
     base_agy_cmd = shlex.split(args.agy_cmd)
     failed = 0
     translated = 0
+
+    for src in irony_map:
+        if not ensure_source_description(src, base_agy_cmd, repo_root):
+            return 1
 
     for src, dst, lang, _reason in tasks:
         ok = translate_file(
