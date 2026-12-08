@@ -1,8 +1,8 @@
 ---
 title: "About"
-description: "About System Notes."
+description: "About the SysNotes blog."
 ---
 
-**System Notes** is a technical blog focused on systems engineering, low-level internals, and software architecture.
+**SysNotes** is a technical blog about systems engineering, low-level internals, and software architecture.
 
-Posts are authored in Russian and published in English, Russian, and Spanish.
+Articles are written in Russian and published in English, Russian, and Spanish. Translations are made by Antigravity.

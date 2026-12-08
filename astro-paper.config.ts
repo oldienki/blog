@@ -3,7 +3,7 @@ import { defineAstroPaperConfig } from "./src/types/config";
 export default defineAstroPaperConfig({
   site: {
     url: "https://blog.oldienki.xyz/",
-    title: "Systems Notes",
+    title: "SysNotes",
     description: "diving into the systems engineering abyss of Abzu",
     author: "Oldie",
     profile: "https://satna.ing",
@@ -22,8 +22,7 @@ export default defineAstroPaperConfig({
     showArchives: true,
     showBackButton: true,
     editPost: {
-      enabled: true,
-      url: "https://github.com/oldienki/blog/edit/main/",
+      enabled: false,
     },
     search: "pagefind",
     toc: true,
