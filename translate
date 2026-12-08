@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Deterministic translation runner for AstroPaper i18n content.
+
+Scans source-language Markdown/MDX files (posts and pages), detects missing
+or outdated translations by comparing effective timestamps (working-tree mtime
+for dirty/untracked files, last Git commit timestamp for clean files), and
+invokes `agy` to translate exactly one file at a time.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SOURCE_LANG = "ru"
+TARGET_LANGS = ("en", "es")
+DEFAULT_ROOTS = ("src/content/posts", "src/content/pages")
+EXTENSIONS = {".md", ".mdx"}
+
+DEFAULT_AGY_CMD = (
+    "agy --dangerously-skip-permissions "
+    "--disable-slash-commands "
+    "--print-timeout 180s"
+)
+MODEL_STD = "gemini-4-hydrogen-low"
+MODEL_IRONY = "gemini-4-hydrogen-medium"
+
+LANG_NAMES = {
+    "ru": "Russian",
+    "en": "English",
+    "es": "Spanish",
+}
+
+FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.DOTALL)
+IRONY_FLAG_RE = re.compile(r"^\s*irony\s*:\s*true\s*(?:#.*)?$", re.MULTILINE | re.IGNORECASE)
+
+
+def get_dirty_files(repo_root: Path) -> set[Path]:
+    """Return a set of resolved paths with uncommitted changes or untracked."""
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "-z"],
+        cwd=repo_root,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return set()
+
+    dirty: set[Path] = set()
+    entries = result.stdout.decode("utf-8", errors="replace").split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        if len(entry) < 4:
+            i += 1
+            continue
+        status = entry[:2]
+        path_str = entry[3:]
+        dirty.add((repo_root / path_str).resolve())
+        # Renamed/copied entries in `-z` mode include a second NUL-terminated path.
+        if "R" in status or "C" in status:
+            i += 2
+        else:
+            i += 1
+    return dirty
+
+
+def get_effective_timestamp(path: Path, repo_root: Path, dirty_files: set[Path]) -> float:
+    """Return mtime for dirty/untracked files, or last git commit timestamp for clean files."""
+    resolved = path.resolve()
+    if resolved not in dirty_files:
+        rel = resolved.relative_to(repo_root)
+        res = subprocess.run(
+            ["git", "log", "-1", "--format=%ct", "--", str(rel)],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip().isdigit():
+            return float(res.stdout.strip())
+    return os.path.getmtime(resolved)
+
+
+def has_irony_flag(path: Path) -> bool:
+    """Check if the Markdown/MDX frontmatter contains `irony: true`."""
+    text = path.read_text(encoding="utf-8")
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return False
+    return bool(IRONY_FLAG_RE.search(match.group(1)))
+
+
+def build_prompt(
+    src: Path,
+    dst: Path,
+    src_lang: str,
+    dst_lang: str,
+    irony: bool = False,
+) -> str:
+    """Construct a strict single-file translation prompt for agy."""
+    src_name = LANG_NAMES.get(src_lang, src_lang)
+    dst_name = LANG_NAMES.get(dst_lang, dst_lang)
+    style_rule = (
+        "direct, pragmatic systems-engineering prose. Preserve dry humor, irony, "
+        "and rhetorical undertones without flattening them."
+        if irony
+        else "direct, pragmatic systems-engineering prose. No marketing fluff or literal calques."
+    )
+    return (
+        f"Translate the single file `{src}` ({src_name}) into `{dst}` ({dst_name}).\n"
+        f"Rules:\n"
+        f"1. Read ONLY `{src}` and write ONLY `{dst}`. Do not modify any other files.\n"
+        f"2. Frontmatter: translate `title`, `description`, and `tags` (concise lowercase technical tags; "
+        f"keep universal names like linux, rust, ebpf, openwrt, netfilter untranslated). "
+        f"Preserve all other frontmatter fields verbatim (pubDatetime, modDatetime, author, featured, draft, ogImage, irony, etc.).\n"
+        f"3. Style: {style_rule}\n"
+        f"4. Do NOT translate fenced code blocks, inline code, CLI commands, flags, file paths, "
+        f"kernel/sysfs parameters, identifiers, or URLs (only translate Russian comments inside code if present).\n"
+        f"5. Preserve Markdown/MDX structure, headings, tables, and image paths. "
+        f"Rewrite internal blog links from `/{src_lang}/` to `/{dst_lang}/`.\n"
+        f"6. Do not run build commands or git commands; only write `{dst}`."
+    )
+
+
+def translate_file(
+    src: Path,
+    dst: Path,
+    src_lang: str,
+    dst_lang: str,
+    base_agy_cmd: list[str],
+    repo_root: Path,
+    irony: bool = False,
+) -> bool:
+    """Invoke agy to translate a single file and verify the output exists."""
+    dst_abs = repo_root / dst
+    dst_abs.parent.mkdir(parents=True, exist_ok=True)
+
+    model = MODEL_IRONY if irony else MODEL_STD
+    prompt = build_prompt(src, dst, src_lang, dst_lang, irony=irony)
+    cmd = [*base_agy_cmd, "--model", model, "-p", prompt]
+
+    mode_tag = "[irony/medium]" if irony else "[low]"
+    print(f"[TRANSLATE] {mode_tag} {src} -> {dst}", flush=True)
+
+    start = time.monotonic()
+    res = subprocess.run(
+        cmd,
+        cwd=repo_root,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    elapsed = time.monotonic() - start
+
+    if res.returncode != 0:
+        print(f"[ERROR] agy exited with code {res.returncode} for {dst} ({elapsed:.1f}s)", file=sys.stderr)
+        return False
+
+    if not dst_abs.exists() or dst_abs.stat().st_size == 0:
+        print(f"[ERROR] Expected non-empty output file was not created: {dst}", file=sys.stderr)
+        return False
+
+    print(f"[DONE] {dst} ({elapsed:.1f}s)", flush=True)
+    return True
+
+
+def collect_tasks(
+    repo_root: Path,
+    roots: list[str],
+    target_langs: list[str],
+    dirty_files: set[Path],
+    force: bool,
+    only_file: str | None,
+) -> list[tuple[Path, Path, str, str]]:
+    """Return list of (src_rel, dst_rel, target_lang, reason) tuples."""
+    tasks: list[tuple[Path, Path, str, str]] = []
+    only_resolved = (repo_root / only_file).resolve() if only_file else None
+
+    for root_str in roots:
+        src_root = repo_root / root_str / SOURCE_LANG
+        if not src_root.is_dir():
+            print(f"[SKIP] Source directory not found: {root_str}/{SOURCE_LANG}")
+            continue
+
+        for src_path in sorted(src_root.rglob("*")):
+            if not src_path.is_file() or src_path.suffix.lower() not in EXTENSIONS:
+                continue
+            if only_resolved and src_path.resolve() != only_resolved:
+                continue
+
+            rel_inside_lang = src_path.relative_to(src_root)
+            src_rel = src_path.relative_to(repo_root)
+            src_ts = get_effective_timestamp(src_path, repo_root, dirty_files)
+
+            for lang in target_langs:
+                dst_path = repo_root / root_str / lang / rel_inside_lang
+                dst_rel = dst_path.relative_to(repo_root)
+
+                if force:
+                    tasks.append((src_rel, dst_rel, lang, "forced"))
+                elif not dst_path.exists():
+                    tasks.append((src_rel, dst_rel, lang, "missing"))
+                else:
+                    dst_ts = get_effective_timestamp(dst_path, repo_root, dirty_files)
+                    if dst_ts < src_ts:
+                        tasks.append((src_rel, dst_rel, lang, "outdated"))
+
+    return tasks
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Deterministically translate missing/outdated blog files via agy."
+    )
+    parser.add_argument("--dry-run", action="store_true", help="List files that need translation without running agy.")
+    parser.add_argument("--force", action="store_true", help="Retranslate all matching files regardless of timestamps.")
+    parser.add_argument(
+        "--irony",
+        action="store_true",
+        help="Force medium reasoning effort and irony-preserving style for all files (overrides frontmatter).",
+    )
+    parser.add_argument("--lang", action="append", choices=TARGET_LANGS, help="Limit to specific target language(s).")
+    parser.add_argument("--roots", nargs="+", default=list(DEFAULT_ROOTS), help="Content root directories to scan.")
+    parser.add_argument("--file", dest="only_file", help="Translate only a single source file (repo-relative path).")
+    parser.add_argument("--no-build", action="store_true", help="Skip `pnpm build` verification after translations.")
+    parser.add_argument(
+        "--agy-cmd",
+        default=os.environ.get("AGY_CMD", DEFAULT_AGY_CMD),
+        help="Base command prefix for agy (without --effort or -p).",
+    )
+    args = parser.parse_args()
+
+    repo_root = Path.cwd().resolve()
+    target_langs = args.lang if args.lang else list(TARGET_LANGS)
+    dirty_files = get_dirty_files(repo_root)
+
+    tasks = collect_tasks(
+        repo_root=repo_root,
+        roots=args.roots,
+        target_langs=target_langs,
+        dirty_files=dirty_files,
+        force=args.force,
+        only_file=args.only_file,
+    )
+
+    if not tasks:
+        print("All translations are up to date.")
+        return 0
+
+    # Cache frontmatter irony check per source file.
+    irony_map: dict[Path, bool] = {}
+    for src, _dst, _lang, _reason in tasks:
+        if src not in irony_map:
+            irony_map[src] = args.irony or has_irony_flag(repo_root / src)
+
+    print(f"Found {len(tasks)} translation task(s):")
+    for src, dst, _lang, reason in tasks:
+        mode = "irony/medium" if irony_map[src] else "low"
+        print(f"  [{reason:8s}] [{mode:12s}] {src} -> {dst}")
+
+    if args.dry_run:
+        return 0
+
+    base_agy_cmd = shlex.split(args.agy_cmd)
+    failed = 0
+    translated = 0
+
+    for src, dst, lang, _reason in tasks:
+        ok = translate_file(
+            src=src,
+            dst=dst,
+            src_lang=SOURCE_LANG,
+            dst_lang=lang,
+            base_agy_cmd=base_agy_cmd,
+            repo_root=repo_root,
+            irony=irony_map[src],
+        )
+        if ok:
+            translated += 1
+        else:
+            failed += 1
+
+    print(f"Summary: {translated} succeeded, {failed} failed.")
+    if failed > 0:
+        return 1
+
+    if translated > 0 and not args.no_build:
+        print("Running `pnpm build` to validate Astro Content Collections...", flush=True)
+        build_res = subprocess.run(["pnpm", "build"], cwd=repo_root, check=False)
+        if build_res.returncode != 0:
+            print("[ERROR] `pnpm build` failed after translation.", file=sys.stderr)
+            return build_res.returncode
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
