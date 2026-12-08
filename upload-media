@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Compress an image to WebP, name it by content SHA-256, upload to R2, and copy Markdown link."""
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+R2_REMOTE = "r2:blog-media"
+PUBLIC_BASE_URL = "https://media.oldienki.xyz"
+MAX_DIMENSION = "1600x1600>"
+WEBP_QUALITY = "82"
+
+
+def copy_to_clipboard(text: str) -> bool:
+    for cmd in (["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+        if shutil.which(cmd[0]):
+            res = subprocess.run(cmd, input=text.encode("utf-8"), check=False)
+            return res.returncode == 0
+    return False
+
+
+def remote_exists(remote_target: str) -> bool:
+    res = subprocess.run(
+        ["rclone", "lsf", remote_target],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+    )
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Upload content-addressed image to Cloudflare R2."
+    )
+    parser.add_argument("image", type=Path, help="Path to source image (jpg, png, webp, etc.)")
+    parser.add_argument(
+        "-p",
+        "--prefix",
+        default="",
+        help="Optional remote folder prefix (default: bucket root, e.g. 'img' or '2026')",
+    )
+    parser.add_argument("-a", "--alt", default="", help="Markdown alt text")
+    parser.add_argument(
+        "--short",
+        type=int,
+        default=16,
+        help="SHA-256 hex length for filename (default: 16, pass 64 for full hash)",
+    )
+    parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="Upload original file as-is without WebP conversion/resizing (for SVGs/diagrams)",
+    )
+    args = parser.parse_args()
+
+    src = args.image.expanduser().resolve()
+    if not src.is_file():
+        print(f"[ERROR] File not found: {src}", file=sys.stderr)
+        return 1
+
+    for tool in ("rclone", "convert"):
+        if not shutil.which(tool):
+            print(f"[ERROR] Required tool `{tool}` is not installed.", file=sys.stderr)
+            return 1
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_dir_path = Path(tmpdir)
+
+        if args.raw:
+            processed = src
+            ext = src.suffix.lower()
+        else:
+            processed = tmp_dir_path / "output.webp"
+            ext = ".webp"
+            cmd_convert = [
+                "convert",
+                str(src),
+                "-auto-orient",
+                "-resize",
+                MAX_DIMENSION,
+                "-quality",
+                WEBP_QUALITY,
+                str(processed),
+            ]
+            res = subprocess.run(cmd_convert, check=False)
+            if res.returncode != 0:
+                print("[ERROR] ImageMagick conversion failed.", file=sys.stderr)
+                return 1
+
+        digest = hashlib.sha256(processed.read_bytes()).hexdigest()[: args.short]
+        remote_name = f"{digest}{ext}"
+        prefix = args.prefix.strip("/")
+        remote_key = f"{prefix}/{remote_name}" if prefix else remote_name
+        remote_target = f"{R2_REMOTE}/{remote_key}"
+
+        orig_kb = src.stat().st_size / 1024
+        final_kb = processed.stat().st_size / 1024
+
+        if remote_exists(remote_target):
+            print(f"[SKIP] Already exists in R2: {remote_target} ({final_kb:.1f} KB)")
+        else:
+            print(f"[UPLOAD] {src.name} ({orig_kb:.1f} KB) -> {remote_target} ({final_kb:.1f} KB)")
+            res_upload = subprocess.run(
+                ["rclone", "copyto", "--no-update-modtime", str(processed), remote_target],
+                check=False,
+            )
+            if res_upload.returncode != 0:
+                print("[ERROR] rclone upload failed.", file=sys.stderr)
+                return 1
+
+    url = f"{PUBLIC_BASE_URL}/{remote_key}"
+    md_snippet = f"![{args.alt}]({url})"
+
+    print(f"\nURL:      {url}")
+    print(f"Markdown: {md_snippet}")
+    if copy_to_clipboard(md_snippet):
+        print("[CLIPBOARD] Markdown link copied to clipboard.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
