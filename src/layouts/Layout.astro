@@ -18,23 +18,85 @@ import CustomBodyEnd from "@/custom/BodyEnd.astro";
 
 type Props = {
   title?: string;
+  socialTitle?: string;
   description?: string;
   ogImage?: string;
+  ogImageAlt?: string;
+  ogImageWidth?: number;
+  ogImageHeight?: number;
+  ogType?: "website" | "article";
   canonicalURL?: string;
 };
+
+const OG_LOCALE_MAP: Record<Lang, string> = {
+  en: "en_US",
+  ru: "ru_RU",
+  es: "es_ES",
+};
+
+function resolveTwitterHandle(): string | undefined {
+  if (config.site.twitterHandle) {
+    return config.site.twitterHandle.startsWith("@")
+      ? config.site.twitterHandle
+      : `@${config.site.twitterHandle}`;
+  }
+  const xSocial = config.socials.find(
+    s => s.name === "x" || s.name === "twitter"
+  );
+  if (!xSocial) return undefined;
+  try {
+    const handle = new URL(xSocial.url).pathname
+      .replace(/^\/+|\/+$/g, "")
+      .split("/")[0];
+    return handle ? `@${handle}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function inferImageMimeType(url: URL): string | undefined {
+  const path = url.pathname.toLowerCase();
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
+  if (path.endsWith(".webp")) return "image/webp";
+  if (path.endsWith(".gif")) return "image/gif";
+  return undefined;
+}
 
 const { site } = config;
 const locale = (Astro.currentLocale ?? site.lang) as Lang;
 const t = useTranslations(locale);
 
+const usingDefaultOgImage = !Astro.props.ogImage;
 const {
   title = site.title,
+  socialTitle,
   description = t.siteDescription,
-  ogImage = resolveDefaultOgImagePath(config),
+  ogImage = resolveDefaultOgImagePath(config, locale),
+  ogImageAlt,
+  ogImageWidth,
+  ogImageHeight,
+  ogType = "website",
   canonicalURL = new URL(Astro.url.pathname, Astro.site).href,
 } = Astro.props;
 
+const cardTitle = socialTitle ?? title;
+const imageAlt = ogImageAlt ?? cardTitle;
 const socialImageURL = new URL(ogImage, Astro.site ?? Astro.url);
+const ogImageType = inferImageMimeType(socialImageURL);
+const isGeneratedDefault =
+  usingDefaultOgImage &&
+  config.features.dynamicOgImage &&
+  socialImageURL.pathname.endsWith("/og.png");
+const resolvedImageWidth =
+  ogImageWidth ?? (isGeneratedDefault ? 1200 : undefined);
+const resolvedImageHeight =
+  ogImageHeight ?? (isGeneratedDefault ? 630 : undefined);
+const ogLocale = OG_LOCALE_MAP[locale] ?? "en_US";
+const alternateOgLocales = SUPPORTED_LANGS.filter(l => l !== locale).map(
+  l => OG_LOCALE_MAP[l]
+);
+const twitterHandle = resolveTwitterHandle();
 const rssHref = getRelativeLocaleUrl(locale, "rss.xml");
 const siteOrigin = Astro.site ?? Astro.url;
 ---
@@ -78,19 +140,33 @@ const siteOrigin = Astro.site ?? Astro.url;
     <link rel="sitemap" href={getAssetPath("sitemap-index.xml")} />
 
     <!-- Open Graph -->
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content={site.title} />
-    <meta property="og:title" content={title} />
+    <meta property="og:locale" content={ogLocale} />
+    {alternateOgLocales.map(altLocale => (
+      <meta property="og:locale:alternate" content={altLocale} />
+    ))}
+    <meta property="og:title" content={cardTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalURL} />
     <meta property="og:image" content={socialImageURL} />
+    {ogImageType && <meta property="og:image:type" content={ogImageType} />}
+    {resolvedImageWidth && (
+      <meta property="og:image:width" content={String(resolvedImageWidth)} />
+    )}
+    {resolvedImageHeight && (
+      <meta property="og:image:height" content={String(resolvedImageHeight)} />
+    )}
+    <meta property="og:image:alt" content={imageAlt} />
 
     <!-- Twitter / X -->
-    <meta property="twitter:card" content="summary_large_image" />
-    <meta property="twitter:url" content={canonicalURL} />
-    <meta property="twitter:title" content={title} />
-    <meta property="twitter:description" content={description} />
-    <meta property="twitter:image" content={socialImageURL} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {twitterHandle && <meta name="twitter:site" content={twitterHandle} />}
+    {twitterHandle && <meta name="twitter:creator" content={twitterHandle} />}
+    <meta name="twitter:title" content={cardTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={socialImageURL} />
+    <meta name="twitter:image:alt" content={imageAlt} />
 
     <!-- RSS autodiscovery -->
     <link

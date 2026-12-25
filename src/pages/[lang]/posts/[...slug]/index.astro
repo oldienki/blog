@@ -70,6 +70,7 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const {
   title,
   description,
+  author,
   ogImage: initOgImage,
   canonicalURL,
   pubDatetime,
@@ -84,11 +85,15 @@ const { Content, headings } = await render(post);
 const tocHeadings = config.features.toc && !hideToc ? headings : [];
 
 let ogImageUrl: string | undefined;
+let ogImageWidth: number | undefined;
+let ogImageHeight: number | undefined;
 
 if (typeof initOgImage === "string") {
   ogImageUrl = initOgImage;
 } else if (initOgImage?.src) {
   ogImageUrl = initOgImage.src;
+  ogImageWidth = initOgImage.width;
+  ogImageHeight = initOgImage.height;
 }
 
 if (!ogImageUrl && config.features.dynamicOgImage) {
@@ -97,6 +102,8 @@ if (!ogImageUrl && config.features.dynamicOgImage) {
     ""
   );
   ogImageUrl = `${postUrl}/index.png`;
+  ogImageWidth = 1200;
+  ogImageHeight = 630;
 }
 
 const ogImage = ogImageUrl
@@ -106,8 +113,14 @@ const ogImage = ogImageUrl
 
 <PostLayout
   title={`${title} | ${config.site.title}`}
+  socialTitle={title}
   description={description}
+  author={author}
+  tags={tags}
   ogImage={ogImage}
+  ogImageAlt={title}
+  ogImageWidth={ogImageWidth}
+  ogImageHeight={ogImageHeight}
   canonicalURL={canonicalURL}
   pubDatetime={pubDatetime}
   modDatetime={modDatetime}
