@@ -16,10 +16,12 @@ import {
 } from "@shikijs/transformers";
 import { transformerFileName } from "./src/utils/transformers/fileName";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
+import { rehypeMedia } from "./src/utils/rehypeMedia";
 import {
   inlineTocDeprecation,
   rehypeInlineToc,
 } from "./src/utils/rehypeInlineToc";
+import { autoPubDatetime } from "./src/utils/autoPubDatetime";
 import config from "./astro-paper.config";
 
 export default defineConfig({
@@ -31,6 +33,7 @@ export default defineConfig({
         config.features?.showArchives !== false || !/\/archives\/?$/.test(page),
     }),
     inlineTocDeprecation(),
+    autoPubDatetime(),
   ],
   i18n: {
     locales: ["en", "ru", "es"],
@@ -50,6 +53,7 @@ export default defineConfig({
         rehypeInlineToc,
         rehypeCallouts,
         rehypeTableWrapper,
+        [rehypeMedia, { baseUrl: config.site.mediaBaseUrl }],
       ],
     }),
     shikiConfig: {

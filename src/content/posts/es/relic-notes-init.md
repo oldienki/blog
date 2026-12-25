@@ -1,7 +1,6 @@
 ---
 title: "Lanzamiento de Relic Notes: ingeniería de sistemas y blog multilingüe"
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - arquitectura
   - sistemas

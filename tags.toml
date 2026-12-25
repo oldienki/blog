@@ -1,0 +1,27 @@
+# Tag translation map (keyed by canonical lowercase tag from ru/ posts).
+# Edit any entry manually to override translations; `just sync` and `just translate`
+# reuse these mappings without calling agy.
+
+[ai]
+en = "ai"
+es = "ai"
+
+[architecture]
+en = "architecture"
+es = "arquitectura"
+
+[electronics]
+en = "electronics"
+es = "electrónica"
+
+[embedded]
+en = "embedded"
+es = "embedded"
+
+[openwrt]
+en = "openwrt"
+es = "openwrt"
+
+[systems]
+en = "systems"
+es = "sistemas"

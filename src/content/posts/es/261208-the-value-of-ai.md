@@ -1,7 +1,6 @@
 ---
 title: "La utilidad de la IA y por qué el humano importa."
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - ai
 irony: true

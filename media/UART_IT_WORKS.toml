@@ -1,0 +1,11 @@
+object = "a041b831ac30b44c.webp"
+hash = "a041b831ac30b44c"
+source = "IT_WORKS.jpg"
+source_sha256 = "a6c542d88e614c48f7ade039d94d246b592ec128a63c0584a1a3c8e926867f37"
+width = 1600
+height = 1200
+
+[description]
+en = "A black wireless router on a workbench in front of a programmable DC power supply (KA3005P), Siglent SDM3055 multimeter, SDG1032X waveform generator, and SDS2202X-E oscilloscope, with a red serial cable running to a hub. Above, a Samsung monitor shows a terminal with an OpenWrt 21.02-SNAPSHOT boot log (`mtk_soc_eth 15100000.ethernet eth0: Link is Up - 2.5Gbps/Full`) and a `root@DOBBY:~#` shell prompt."
+ru = "Чёрный беспроводной роутер на рабочем столе перед лабораторным блоком питания (KA3005P), мультиметром Siglent SDM3055, генератором сигналов SDG1032X и осциллографом SDS2202X-E, подключённый красным кабелем к хабу. Над приборами на мониторе Samsung открыт терминал с логом загрузки OpenWrt 21.02-SNAPSHOT (`mtk_soc_eth 15100000.ethernet eth0: Link is Up - 2.5Gbps/Full`) и приглашением `root@DOBBY:~#`."
+es = "Un router inalámbrico negro sobre una mesa de trabajo frente a una fuente de alimentación programable (KA3005P), un multímetro Siglent SDM3055, un generador de funciones SDG1032X y un osciloscopio SDS2202X-E, con un cable rojo conectado a un concentrador. Arriba, un monitor Samsung muestra una terminal con el registro de arranque de OpenWrt 21.02-SNAPSHOT (`mtk_soc_eth 15100000.ethernet eth0: Link is Up - 2.5Gbps/Full`) y el prompt `root@DOBBY:~#`."

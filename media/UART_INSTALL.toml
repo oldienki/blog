@@ -1,0 +1,11 @@
+object = "6f41608abc19352f.webp"
+hash = "6f41608abc19352f"
+source = "INSTALL.jpg"
+source_sha256 = "db78ac8327f4b5eb8f701a490f3f34216a665074bebc11fd7e42b4598c2ae8ad"
+width = 1382
+height = 1600
+
+[description]
+en = "Interior view of an open black router enclosure showing a green PCB with a large silver finned aluminum heatsink, RJ45 ports, and capacitors (330 10V, 470 25V). A three-wire (green, white, red) cable is connected to a yellow UART header next to an unpopulated JTAG pad row and routed through a black clip to a small module hot-glued to the right inner wall, alongside gray coaxial antenna cables."
+ru = "Внутреннее устройство открытого чёрного корпуса роутера: зелёная печатная плата с крупным серебристым ребристым алюминиевым радиатором, разъёмами RJ45 и конденсаторами (330 10V, 470 25V). Трёхжильный кабель (зелёный, белый, красный) подключён к жёлтому разъёму UART рядом с нераспаянной гребёнкой JTAG и проложен через чёрную клипсу к небольшому модулю, приклеенному термоклеем к правой внутренней стенке, вместе с серыми коаксиальными антенными кабелями."
+es = "Vista interior de la carcasa negra abierta de un router que muestra una PCB verde con un gran disipador de aluminio con aletas plateadas, puertos RJ45 y condensadores (330 10V, 470 25V). Un cable de tres hilos (verde, blanco, rojo) está conectado a un conector UART amarillo junto a una fila de pines JTAG sin soldar y guiado por una grapa negra hacia un pequeño módulo fijado con silicona caliente en la pared interior derecha, junto a cables coaxiales de antena grises."

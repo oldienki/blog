@@ -10,12 +10,15 @@ invokes `agy` to translate exactly one file at a time.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import json
 import os
 import re
 import shlex
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 SOURCE_LANG = "ru"
@@ -97,6 +100,63 @@ def has_irony_flag(path: Path) -> bool:
     return bool(IRONY_FLAG_RE.search(match.group(1)))
 
 DESCRIPTION_RE = re.compile(r"^\s*description\s*:\s*\S+", re.MULTILINE)
+PUB_DATETIME_RE = re.compile(r"^\s*pubDatetime\s*:\s*\S+", re.MULTILINE)
+FILENAME_DATE_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})-")
+
+
+def has_pub_datetime(path: Path) -> bool:
+    """Check if frontmatter contains a non-empty `pubDatetime` field."""
+    text = path.read_text(encoding="utf-8")
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return False
+    return bool(PUB_DATETIME_RE.search(match.group(1)))
+
+
+def infer_pub_datetime(path: Path) -> str:
+    """Infer `YYYY-MM-DDT00:00:00Z` from a `YYMMDD-` filename prefix or current UTC date."""
+    m = FILENAME_DATE_RE.match(path.name)
+    if m:
+        yy, mm, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            dt = datetime(2000 + yy, mm, dd, tzinfo=timezone.utc)
+            return dt.strftime("%Y-%m-%dT00:00:00Z")
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+
+
+def ensure_source_pub_datetime(src: Path, repo_root: Path) -> bool:
+    """Insert `pubDatetime` into a post's frontmatter if missing (posts only)."""
+    if "posts" not in src.parts:
+        return True
+    src_abs = repo_root / src
+    if has_pub_datetime(src_abs):
+        return True
+
+    text = src_abs.read_text(encoding="utf-8")
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        print(f"[ERROR] Missing YAML frontmatter in {src}", file=sys.stderr)
+        return False
+
+    pub_dt = infer_pub_datetime(src_abs)
+    fm_body = match.group(1)
+    fm_lines = fm_body.splitlines()
+
+    insert_idx = 0
+    for idx, line in enumerate(fm_lines):
+        if re.match(r"^\s*title\s*:", line):
+            insert_idx = idx + 1
+            break
+    fm_lines.insert(insert_idx, f"pubDatetime: {pub_dt}")
+
+    newline = "\r\n" if "\r\n" in match.group(0) else "\n"
+    new_fm = f"---{newline}{newline.join(fm_lines)}{newline}---{newline}"
+    updated_text = new_fm + text[match.end() :]
+    src_abs.write_text(updated_text, encoding="utf-8")
+    print(f"[META] Inserted `pubDatetime: {pub_dt}` in {src}", flush=True)
+    return True
 
 def has_description(path: Path) -> bool:
     """Check if frontmatter contains a non-empty `description` field."""
@@ -203,6 +263,394 @@ def translate_file(
     return True
 
 
+TRANSLATABLE_FIELDS = {"title", "description", "tags"}
+TOP_LEVEL_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:")
+BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+TAGS_MAP_FILENAME = "tags.toml"
+
+
+def canonical_tag_key(tag: str) -> str:
+    return tag.strip().lower()
+
+
+def format_toml_key(key: str) -> str:
+    if BARE_TOML_KEY_RE.match(key):
+        return key
+    return json.dumps(key, ensure_ascii=False)
+
+
+def load_tags_map(tags_path: Path) -> dict[str, dict[str, str]]:
+    """Load `tags.toml` into `{canonical_key: {lang: translated_tag}}`."""
+    if not tags_path.is_file():
+        return {}
+    with tags_path.open("rb") as f:
+        raw = tomllib.load(f)
+    result: dict[str, dict[str, str]] = {}
+    for key, val in raw.items():
+        if isinstance(val, dict):
+            ck = canonical_tag_key(str(key))
+            result[ck] = {
+                str(lang): str(t).strip()
+                for lang, t in val.items()
+                if isinstance(t, str) and t.strip()
+            }
+    return result
+
+
+def write_tags_map(tags_path: Path, tags_map: dict[str, dict[str, str]]) -> None:
+    lines = [
+        "# Tag translation map (keyed by canonical lowercase tag from ru/ posts).",
+        "# Edit any entry manually to override translations; `just sync` and `just translate`",
+        "# reuse these mappings without calling agy.",
+    ]
+    for key in sorted(tags_map):
+        entry = tags_map[key]
+        lines.append("")
+        lines.append(f"[{format_toml_key(key)}]")
+        ordered_langs = [*TARGET_LANGS, *(l for l in sorted(entry) if l not in TARGET_LANGS)]
+        for lang in ordered_langs:
+            if lang in entry:
+                lines.append(f"{lang} = {json.dumps(entry[lang], ensure_ascii=False)}")
+    tags_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def parse_tags_from_block(lines: list[str]) -> list[str]:
+    """Extract tag strings from a YAML `tags:` frontmatter block."""
+    if not lines:
+        return []
+    first = lines[0]
+    after_colon = first.split(":", 1)[1].strip() if ":" in first else ""
+    tags: list[str] = []
+
+    if after_colon.startswith("[") and after_colon.endswith("]"):
+        inner = after_colon[1:-1].strip()
+        if inner:
+            for item in inner.split(","):
+                cleaned = item.strip().strip("\"'")
+                if cleaned:
+                    tags.append(cleaned)
+        return tags
+
+    for line in lines[1:]:
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            cleaned = stripped[2:].strip().strip("\"'")
+            if cleaned:
+                tags.append(cleaned)
+    return tags
+
+
+def format_tags_block(tags: list[str]) -> list[str]:
+    lines = ["tags:"]
+    for tag in tags:
+        if any(ch in tag for ch in (":", "#", "[", "]", "{", "}", ",", '"', "'")):
+            lines.append(f"  - {json.dumps(tag, ensure_ascii=False)}")
+        else:
+            lines.append(f"  - {tag}")
+    return lines
+
+
+def ensure_tags_in_map(
+    source_tags: set[str],
+    tags_path: Path,
+    target_langs: list[str],
+    base_agy_cmd: list[str],
+    repo_root: Path,
+    dry_run: bool,
+) -> dict[str, dict[str, str]] | None:
+    """Ensure every tag in `source_tags` has translations for `target_langs` in `tags.toml`.
+
+    Calls `agy` ONLY if at least one tag is missing a translation.
+    """
+    tags_map = load_tags_map(tags_path)
+    missing: dict[str, list[str]] = {}
+
+    for raw_tag in sorted(source_tags, key=canonical_tag_key):
+        ck = canonical_tag_key(raw_tag)
+        if not ck:
+            continue
+        entry = tags_map.get(ck, {})
+        missing_langs = [lang for lang in target_langs if not entry.get(lang, "").strip()]
+        if missing_langs:
+            missing[ck] = missing_langs
+
+    if not missing:
+        return tags_map
+
+    summary = ", ".join(f"{k} ({'/'.join(v)})" for k, v in missing.items())
+    if dry_run:
+        print(f"[DRY-RUN] Would translate missing tag(s) in {TAGS_MAP_FILENAME} via agy: {summary}")
+        return tags_map
+
+    # Preserve snapshot of existing non-empty entries and write placeholders so agy sees exact keys.
+    existing_snapshot = {k: dict(v) for k, v in tags_map.items()}
+    for ck, langs in missing.items():
+        entry = tags_map.setdefault(ck, {})
+        for lang in langs:
+            entry.setdefault(lang, "")
+    write_tags_map(tags_path, tags_map)
+
+    missing_desc = "\n".join(
+        f"- `{ck}`: fill {', '.join(f'`{l}` ({LANG_NAMES.get(l, l)})' for l in langs)}"
+        for ck, langs in missing.items()
+    )
+    prompt = (
+        f"Fill in ONLY the empty tag translations in `{TAGS_MAP_FILENAME}`:\n"
+        f"{missing_desc}\n"
+        f"Rules:\n"
+        f"1. Read and edit ONLY `{TAGS_MAP_FILENAME}`. Do not modify any other files.\n"
+        f"2. Use concise lowercase technical tags; keep universal tech names "
+        f"(e.g. linux, rust, ebpf, openwrt, netfilter, ai, embedded, uart) untranslated.\n"
+        f"3. Do NOT change any already non-empty entries.\n"
+        f"4. Do not run git or build commands.\n"
+    )
+
+    cmd = [*base_agy_cmd, "--model", MODEL_STD, "-p", prompt]
+    print(f"[TAGS] Translating missing tag(s) via agy: {summary}", flush=True)
+    res = subprocess.run(cmd, cwd=repo_root, stdin=subprocess.DEVNULL, check=False)
+    if res.returncode != 0:
+        print(f"[ERROR] agy exited with code {res.returncode} while updating {TAGS_MAP_FILENAME}", file=sys.stderr)
+        write_tags_map(tags_path, existing_snapshot)
+        return None
+
+    try:
+        updated = load_tags_map(tags_path)
+    except Exception as exc:
+        print(f"[ERROR] Invalid TOML in {TAGS_MAP_FILENAME} after agy edit: {exc}", file=sys.stderr)
+        write_tags_map(tags_path, existing_snapshot)
+        return None
+
+    # Restore previously non-empty entries verbatim so manual overrides are never lost.
+    for ck, snap_entry in existing_snapshot.items():
+        upd_entry = updated.setdefault(ck, {})
+        for lang, val in snap_entry.items():
+            if val:
+                upd_entry[lang] = val
+
+    still_missing = [
+        f"{ck}.{lang}"
+        for ck, langs in missing.items()
+        for lang in langs
+        if not updated.get(ck, {}).get(lang, "").strip()
+    ]
+    if still_missing:
+        print(
+            f"[ERROR] Missing tag translations after agy run: {', '.join(still_missing)}",
+            file=sys.stderr,
+        )
+        return None
+
+    write_tags_map(tags_path, updated)
+    print(f"[TAGS] Updated {TAGS_MAP_FILENAME}", flush=True)
+    return updated
+
+
+def parse_frontmatter_blocks(fm_body: str) -> list[tuple[str, list[str]]]:
+    """Split YAML frontmatter body into ordered (key, lines) blocks preserving formatting."""
+    blocks: list[tuple[str, list[str]]] = []
+    current_key: str | None = None
+    current_lines: list[str] = []
+
+    for line in fm_body.splitlines():
+        m = TOP_LEVEL_KEY_RE.match(line)
+        if m:
+            if current_key is not None:
+                blocks.append((current_key, current_lines))
+            current_key = m.group(1)
+            current_lines = [line]
+        elif current_key is not None:
+            current_lines.append(line)
+
+    if current_key is not None:
+        blocks.append((current_key, current_lines))
+
+    return blocks
+
+
+def map_tags_for_lang(
+    src_tags: list[str],
+    target_lang: str,
+    tags_map: dict[str, dict[str, str]],
+) -> list[str]:
+    mapped: list[str] = []
+    for raw_tag in src_tags:
+        ck = canonical_tag_key(raw_tag)
+        translated = tags_map.get(ck, {}).get(target_lang, "").strip()
+        mapped.append(translated if translated else raw_tag)
+    return mapped
+
+
+def sync_frontmatter_file(
+    src_abs: Path,
+    dst_abs: Path,
+    target_lang: str,
+    tags_map: dict[str, dict[str, str]],
+    dry_run: bool,
+) -> list[str]:
+    """Sync non-translatable frontmatter fields and mapped `tags` from `src_abs` to `dst_abs`.
+
+    Returns a list of changed/added/removed field names (empty if already in sync).
+    """
+    src_text = src_abs.read_text(encoding="utf-8")
+    dst_text = dst_abs.read_text(encoding="utf-8")
+
+    src_match = FRONTMATTER_RE.match(src_text)
+    dst_match = FRONTMATTER_RE.match(dst_text)
+    if not src_match or not dst_match:
+        return []
+
+    src_blocks = parse_frontmatter_blocks(src_match.group(1))
+    dst_blocks = parse_frontmatter_blocks(dst_match.group(1))
+
+    src_non_trans = {k: lines for k, lines in src_blocks if k not in TRANSLATABLE_FIELDS}
+    dst_non_trans = {k: lines for k, lines in dst_blocks if k not in TRANSLATABLE_FIELDS}
+
+    src_tags_block = next((lines for k, lines in src_blocks if k == "tags"), None)
+    dst_tags_block = next((lines for k, lines in dst_blocks if k == "tags"), None)
+
+    desired_tags_block: list[str] | None = None
+    tags_changed = False
+    if src_tags_block is not None:
+        src_tags = parse_tags_from_block(src_tags_block)
+        desired_tags = map_tags_for_lang(src_tags, target_lang, tags_map)
+        desired_tags_block = format_tags_block(desired_tags)
+        current_dst_tags = parse_tags_from_block(dst_tags_block) if dst_tags_block else []
+        if current_dst_tags != desired_tags:
+            tags_changed = True
+    elif dst_tags_block is not None:
+        tags_changed = True
+
+    changed_keys: list[str] = []
+    for k, lines in src_non_trans.items():
+        if dst_non_trans.get(k) != lines:
+            changed_keys.append(k)
+    for k in dst_non_trans:
+        if k not in src_non_trans:
+            changed_keys.append(f"-{k}")
+    if tags_changed:
+        changed_keys.append("tags" if desired_tags_block is not None else "-tags")
+
+    if not changed_keys:
+        return []
+
+    dst_trans = {
+        k: lines
+        for k, lines in dst_blocks
+        if k in TRANSLATABLE_FIELDS and k != "tags"
+    }
+    emitted_trans: set[str] = set()
+    new_blocks: list[list[str]] = []
+
+    for k, lines in src_blocks:
+        if k == "tags":
+            if desired_tags_block is not None:
+                new_blocks.append(desired_tags_block)
+        elif k in TRANSLATABLE_FIELDS:
+            if k in dst_trans:
+                new_blocks.append(dst_trans[k])
+                emitted_trans.add(k)
+        else:
+            new_blocks.append(lines)
+
+    for k, lines in dst_blocks:
+        if k in TRANSLATABLE_FIELDS and k != "tags" and k not in emitted_trans:
+            new_blocks.append(lines)
+
+    newline = "\r\n" if "\r\n" in dst_match.group(0) else "\n"
+    flat_lines = [line for block in new_blocks for line in block]
+    new_fm = f"---{newline}{newline.join(flat_lines)}{newline}---{newline}"
+
+    if not dry_run:
+        dst_abs.write_text(new_fm + dst_text[dst_match.end() :], encoding="utf-8")
+
+    return changed_keys
+
+
+def collect_source_tags(src_paths: list[Path]) -> set[str]:
+    tags: set[str] = set()
+    for src_path in src_paths:
+        text = src_path.read_text(encoding="utf-8")
+        match = FRONTMATTER_RE.match(text)
+        if not match:
+            continue
+        for k, lines in parse_frontmatter_blocks(match.group(1)):
+            if k == "tags":
+                tags.update(parse_tags_from_block(lines))
+    return tags
+
+
+def sync_all_metadata(
+    repo_root: Path,
+    roots: list[str],
+    target_langs: list[str],
+    only_file: str | None,
+    base_agy_cmd: list[str],
+    dry_run: bool,
+) -> int:
+    """Sync non-translatable frontmatter fields and tag translations from SOURCE_LANG to target_langs.
+
+    Calls `agy` ONLY when a tag is missing from `tags.toml`.
+    """
+    only_resolved = (repo_root / only_file).resolve() if only_file else None
+    pairs: list[tuple[Path, Path, str]] = []
+    src_files: list[Path] = []
+
+    for root_str in roots:
+        src_root = repo_root / root_str / SOURCE_LANG
+        if not src_root.is_dir():
+            continue
+
+        for src_path in sorted(src_root.rglob("*")):
+            if not src_path.is_file() or src_path.suffix.lower() not in EXTENSIONS:
+                continue
+            if only_resolved and src_path.resolve() != only_resolved:
+                continue
+
+            src_files.append(src_path)
+            rel_inside_lang = src_path.relative_to(src_root)
+
+            for lang in target_langs:
+                dst_path = repo_root / root_str / lang / rel_inside_lang
+                if dst_path.is_file():
+                    pairs.append((src_path, dst_path, lang))
+
+    tags_path = repo_root / TAGS_MAP_FILENAME
+    source_tags = collect_source_tags(src_files)
+    tags_map = ensure_tags_in_map(
+        source_tags=source_tags,
+        tags_path=tags_path,
+        target_langs=target_langs,
+        base_agy_cmd=base_agy_cmd,
+        repo_root=repo_root,
+        dry_run=dry_run,
+    )
+    if tags_map is None:
+        return 1
+
+    updated = 0
+    for src_path, dst_path, lang in pairs:
+        src_rel = src_path.relative_to(repo_root)
+        dst_rel = dst_path.relative_to(repo_root)
+        changed = sync_frontmatter_file(
+            src_path,
+            dst_path,
+            target_lang=lang,
+            tags_map=tags_map,
+            dry_run=dry_run,
+        )
+        if changed:
+            tag = "[DRY-RUN]" if dry_run else "[SYNC]"
+            print(f"{tag} {src_rel} -> {dst_rel} ({', '.join(changed)})")
+            updated += 1
+
+    if updated == 0:
+        print("All frontmatter metadata and tags are already in sync.")
+    else:
+        verb = "Would update" if dry_run else "Synced"
+        print(f"{verb} {updated} file(s).")
+    return 0
+
+
 def collect_tasks(
     repo_root: Path,
     roots: list[str],
@@ -261,6 +709,11 @@ def main() -> int:
     parser.add_argument("--lang", action="append", choices=TARGET_LANGS, help="Limit to specific target language(s).")
     parser.add_argument("--roots", nargs="+", default=list(DEFAULT_ROOTS), help="Content root directories to scan.")
     parser.add_argument("--file", dest="only_file", help="Translate only a single source file (repo-relative path).")
+    parser.add_argument(
+        "--sync-meta",
+        action="store_true",
+        help="Sync non-translatable frontmatter fields (e.g. featured, draft, pubDatetime) from ru to target languages without agy.",
+    )
     parser.add_argument("--no-build", action="store_true", help="Skip `pnpm build` verification after translations.")
     parser.add_argument(
         "--agy-cmd",
@@ -271,6 +724,18 @@ def main() -> int:
 
     repo_root = Path.cwd().resolve()
     target_langs = args.lang if args.lang else list(TARGET_LANGS)
+    base_agy_cmd = shlex.split(args.agy_cmd)
+
+    if args.sync_meta:
+        return sync_all_metadata(
+            repo_root=repo_root,
+            roots=args.roots,
+            target_langs=target_langs,
+            only_file=args.only_file,
+            base_agy_cmd=base_agy_cmd,
+            dry_run=args.dry_run,
+        )
+
     dirty_files = get_dirty_files(repo_root)
 
     tasks = collect_tasks(
@@ -300,13 +765,27 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    base_agy_cmd = shlex.split(args.agy_cmd)
     failed = 0
     translated = 0
 
     for src in irony_map:
+        if not ensure_source_pub_datetime(src, repo_root):
+            return 1
         if not ensure_source_description(src, base_agy_cmd, repo_root):
             return 1
+
+    tags_path = repo_root / TAGS_MAP_FILENAME
+    source_tags = collect_source_tags([repo_root / src for src in irony_map])
+    tags_map = ensure_tags_in_map(
+        source_tags=source_tags,
+        tags_path=tags_path,
+        target_langs=target_langs,
+        base_agy_cmd=base_agy_cmd,
+        repo_root=repo_root,
+        dry_run=False,
+    )
+    if tags_map is None:
+        return 1
 
     for src, dst, lang, _reason in tasks:
         ok = translate_file(
@@ -319,6 +798,14 @@ def main() -> int:
             irony=irony_map[src],
         )
         if ok:
+            # Enforce exact tag map and non-translatable frontmatter fields after translation
+            sync_frontmatter_file(
+                repo_root / src,
+                repo_root / dst,
+                target_lang=lang,
+                tags_map=tags_map,
+                dry_run=False,
+            )
             translated += 1
         else:
             failed += 1

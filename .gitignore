@@ -31,3 +31,6 @@ public/pagefind
 
 # docker compose
 compose.override.yaml
+
+# raw media sources (only media/*.toml metadata is tracked in git)
+media/src/

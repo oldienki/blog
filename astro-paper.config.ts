@@ -3,6 +3,7 @@ import { defineAstroPaperConfig } from "./src/types/config";
 export default defineAstroPaperConfig({
   site: {
     url: "https://blog.oldienki.xyz/",
+    mediaBaseUrl: "https://media.oldienki.xyz",
     title: "SysNotes",
     description: "diving into the systems engineering abyss of Abzu",
     author: "Oldie",

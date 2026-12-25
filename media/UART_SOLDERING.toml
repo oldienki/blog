@@ -1,0 +1,11 @@
+object = "34ef9c70b49aced4.webp"
+hash = "34ef9c70b49aced4"
+source = "SOLDERING.jpg"
+source_sha256 = "52c0847e6ace2fec4f280d85a346a1210bbc65f6ff3cdcff9ecdc3a8c029544e"
+width = 1200
+height = 1600
+
+[description]
+en = "Electronics soldering workbench featuring a black helping-hands stand with two flexible alligator-clip arms holding a small purple PCB attached to a 4-wire cable with a yellow connector. A black conical fume extractor hood hangs above the work area, flanked by a tool tray with solder spools, flux, brass sponge, and tweezers on the left. In the background sit a digital oscilloscope on the left and a dual-channel soldering station displaying 200 °C on the right."
+ru = "Рабочее место для пайки электроники: на переднем плане чёрная подставка «третья рука» с двумя гибкими держателями-крокодилами фиксирует небольшую фиолетовую печатную плату с четырёхжильным кабелем и жёлтым разъёмом. Над зоной пайки расположен чёрный конусный вытяжной дымоуловитель, а слева находится органайзер с катушками припоя, флюсом, латунной стружкой и пинцетами. На заднем плане видны цифровой осциллограф слева и двухканальная паяльная станция с температурой 200 °C на дисплее справа."
+es = "Mesa de trabajo de soldadura electrónica con un soporte negro de tercera mano de dos brazos flexibles con pinzas cocodrilo que sujeta una pequeña PCB morada conectada a un cable de 4 hilos con conector amarillo. Sobre la zona de trabajo cuelga una campana extractora de humos cónica negra, junto a una bandeja izquierda con carretes de estaño, flux, esponja metálica y pinzas. Al fondo se observan un osciloscopio digital a la izquierda y una estación de soldadura de doble canal que marca 200 °C a la derecha."

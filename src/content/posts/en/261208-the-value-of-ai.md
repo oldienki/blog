@@ -1,7 +1,6 @@
 ---
 title: "The Value of AI, and Why the Human Matters Here."
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - ai
 irony: true

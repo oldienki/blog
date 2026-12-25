@@ -1,7 +1,6 @@
 ---
 title: "Launching Relic Notes: Systems Engineering and a Multilingual Blog"
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - architecture
   - systems

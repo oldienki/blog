@@ -1,6 +1,8 @@
 interface SiteConfig {
   /** Deployed URL of the site, e.g. "https://example.com" */
   url: string;
+  /** Public base URL for content-addressed media bucket, e.g. "https://media.example.com" */
+  mediaBaseUrl?: string;
   /** Blog title shown in header and meta tags */
   title: string;
   /** Short description used in SEO meta and RSS feed */
@@ -122,7 +124,7 @@ type ResolvedSiteConfig = Required<
     | "ogImage"
   >
 > &
-  Pick<SiteConfig, "profile" | "googleVerification">;
+  Pick<SiteConfig, "profile" | "googleVerification" | "mediaBaseUrl">;
 
 export interface ResolvedAstroPaperConfig {
   site: ResolvedSiteConfig;

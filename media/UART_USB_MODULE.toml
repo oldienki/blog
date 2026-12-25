@@ -1,0 +1,11 @@
+object = "09454c6f09d7f311.webp"
+hash = "09454c6f09d7f311"
+source = "UART_USB_MODULE.jpg"
+source_sha256 = "e1e279e997386aad714e3418915d116331ab7058f5ad1d808f694a56e7ebed40"
+width = 1600
+height = 1351
+
+[description]
+en = "A small pink USB-C to UART serial adapter breakout board resting on a dark surface next to the corner of a green PCB. The adapter features a USB-C port, a QFN IC, and a 6-pin unpopulated header labeled +5V, GND, TXO, RXI, DTR, and 3V3, while the green board shows a barrel jack, two 470 uF 25V capacitors, a heatsink, and unpopulated UART (GND, TX, RX, VCC) and JTAG headers."
+ru = "Небольшая розовая плата переходника USB-C — UART на тёмной поверхности рядом с краем зелёной печатной платы. На модуле видны разъём USB-C, микросхема в корпусе QFN и нераспаянная 6-контактная гребёнка с маркировкой +5V, GND, TXO, RXI, DTR, 3V3, а на зелёной плате — разъём питания, два конденсатора 470 мкФ 25 В, радиатор и контактные площадки UART (GND, TX, RX, VCC) и JTAG."
+es = "Pequeña placa adaptadora USB-C a UART de color rosa sobre una superficie oscura junto a la esquina de una PCB verde. El módulo cuenta con un conector USB-C, un circuito integrado QFN y una fila de 6 pines sin soldar etiquetados +5V, GND, TXO, RXI, DTR y 3V3, mientras que la placa verde muestra un conector de alimentación, dos condensadores de 470 uF y 25 V, un disipador y cabeceras UART (GND, TX, RX, VCC) y JTAG sin poblar."

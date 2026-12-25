@@ -1,0 +1,11 @@
+object = "e956d72a3e85b3ac.webp"
+hash = "e956d72a3e85b3ac"
+source = "MAGNETIC_PORT.jpg"
+source_sha256 = "f19ace007c54df1c077eeab14b6b502e52bed6ca82aa6a63e9c9c542571b9fb2"
+width = 1562
+height = 1600
+
+[description]
+en = "Rear panel of a black Wi-Fi router on an electronics workbench, showing a magnetic connector insert installed on the left side next to DC 12V, 2.5G WAN, WAN/LAN 1, LAN 2–5, and Reset ports. A disconnected red braided magnetic cable lies in the foreground, with a power supply, function generator, and oscilloscope in the background."
+ru = "Задняя панель чёрного Wi-Fi роутера на лабораторном столе с установленным слева магнитным разъёмом рядом с портами DC 12V, 2.5G WAN, WAN/LAN 1, LAN 2–5 и кнопкой Reset. На переднем плане лежит отсоединённый красный плетёный кабель с магнитным наконечником, на фоне — лабораторный блок питания, генератор сигналов и осциллограф."
+es = "Panel trasero de un router Wi-Fi negro sobre una mesa de laboratorio, con un inserto conector magnético instalado a la izquierda junto a los puertos DC 12V, WAN 2.5G, WAN/LAN 1, LAN 2–5 y Reset. En primer plano hay un cable trenzado rojo con conector magnético desconectado, y al fondo se ven una fuente de alimentación, un generador de funciones y un osciloscopio."

@@ -1,7 +1,6 @@
 ---
 title: "Польза от ИИ, и почему человек здесь имеет значение."
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - AI
 irony: true

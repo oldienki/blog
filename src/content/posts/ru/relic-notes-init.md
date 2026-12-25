@@ -1,7 +1,6 @@
 ---
 title: "Запуск Relic Notes: системная инженерия и многоязычный блог"
 pubDatetime: 2026-12-08T00:00:00Z
-featured: true
 tags:
   - architecture
   - systems
