@@ -36,6 +36,8 @@ export const GET: APIRoute = async ({ props }) => {
     author: props.data.author,
     tags: props.data.tags,
     pubDatetime: props.data.pubDatetime,
+    ogStyle: props.data.ogStyle,
+    release: props.data.release,
     siteTitle: config.site.title,
     hostname: new URL(config.site.url).hostname,
   });

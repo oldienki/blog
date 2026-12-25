@@ -13,6 +13,13 @@ const mediaRefSchema = z
     v => resolveMediaRef(v, { baseUrl: config.site.mediaBaseUrl }).url
   );
 
+const releaseMetaSchema = z.object({
+  name: z.string().optional(),
+  version: z.string().optional(),
+  install: z.string().optional(),
+  highlights: z.array(z.string()).max(4).optional(),
+});
+
 const posts = defineCollection({
   loader: glob({ pattern: "**/[^_]*.{md,mdx}", base: `./${BLOG_PATH}` }),
   schema: ({ image }) =>
@@ -25,6 +32,8 @@ const posts = defineCollection({
       draft: z.boolean().optional(),
       tags: z.array(z.string()).default(["others"]),
       ogImage: mediaRefSchema.or(image()).or(z.string()).optional(),
+      ogStyle: z.enum(["default", "release"]).optional(),
+      release: releaseMetaSchema.optional(),
       description: z.string(),
       canonicalURL: z.string().optional(),
       sourceHash: z.string().optional(),
