@@ -1,6 +1,6 @@
 ---
 title: "UART для OpenWRT роутера Flint2"
-pubDatetime: 2026-12-25T00:00:00Z
+pubDatetime: 2026-12-25T18:40:35-03:00
 tags:
   - OpenWrt
   - Embedded

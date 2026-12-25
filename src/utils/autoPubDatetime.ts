@@ -9,26 +9,46 @@ const PUB_DATETIME_RE = /^\s*pubDatetime\s*:\s*\S+/m;
 const TITLE_RE = /^\s*title\s*:\s*\S+/m;
 const FILENAME_DATE_RE = /^(\d{2})(\d{2})(\d{2})-/;
 
+function formatLocalIso(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  const seconds = pad(date.getSeconds());
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const absOff = Math.abs(offsetMin);
+  const offH = pad(Math.floor(absOff / 60));
+  const offM = pad(absOff % 60);
+  return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}${sign}${offH}:${offM}`;
+}
+
 function inferPubDatetime(filename: string): string {
+  const now = new Date();
   const match = FILENAME_DATE_RE.exec(filename);
   if (match) {
     const year = 2000 + Number(match[1]);
     const month = Number(match[2]);
     const day = Number(match[3]);
-    const dt = new Date(Date.UTC(year, month - 1, day));
+    const dt = new Date(
+      year,
+      month - 1,
+      day,
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds()
+    );
     if (
-      dt.getUTCFullYear() === year &&
-      dt.getUTCMonth() === month - 1 &&
-      dt.getUTCDate() === day
+      dt.getFullYear() === year &&
+      dt.getMonth() === month - 1 &&
+      dt.getDate() === day
     ) {
-      return dt.toISOString().replace(".000Z", "Z");
+      return formatLocalIso(dt);
     }
   }
-  const now = new Date();
-  const utcDay = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  );
-  return utcDay.toISOString().replace(".000Z", "Z");
+  return formatLocalIso(now);
 }
 
 function ensurePubDatetimeInFile(filePath: string): boolean {

@@ -10,7 +10,7 @@ invokes `agy` to translate exactly one file at a time.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 import os
 import re
@@ -114,16 +114,17 @@ def has_pub_datetime(path: Path) -> bool:
 
 
 def infer_pub_datetime(path: Path) -> str:
-    """Infer `YYYY-MM-DDT00:00:00Z` from a `YYMMDD-` filename prefix or current UTC date."""
+    """Infer local ISO-8601 datetime with offset from a `YYMMDD-` prefix or current local time."""
+    now = datetime.now().astimezone().replace(microsecond=0)
     m = FILENAME_DATE_RE.match(path.name)
     if m:
         yy, mm, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
         try:
-            dt = datetime(2000 + yy, mm, dd, tzinfo=timezone.utc)
-            return dt.strftime("%Y-%m-%dT00:00:00Z")
+            dt = datetime(2000 + yy, mm, dd, now.hour, now.minute, now.second)
+            return dt.astimezone().isoformat()
         except ValueError:
             pass
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+    return now.isoformat()
 
 
 def ensure_source_pub_datetime(src: Path, repo_root: Path) -> bool:
