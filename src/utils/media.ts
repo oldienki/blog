@@ -30,17 +30,24 @@ export function resolveMediaRef(
   options?: { baseUrl?: string; mediaDir?: string }
 ): MediaEntry {
   if (!isMediaRef(ref)) {
-    throw new Error(`Invalid media reference (expected "${MEDIA_SCHEME}..."): ${ref}`);
+    throw new Error(
+      `Invalid media reference (expected "${MEDIA_SCHEME}..."): ${ref}`
+    );
   }
 
-  const rawName = ref.slice(MEDIA_SCHEME.length).trim().replace(/\.toml$/i, "");
+  const rawName = ref
+    .slice(MEDIA_SCHEME.length)
+    .trim()
+    .replace(/\.toml$/i, "");
   if (!rawName) {
     throw new Error(`Empty media reference: "${ref}"`);
   }
 
   const mediaDir = resolve(options?.mediaDir ?? DEFAULT_MEDIA_DIR);
   const tomlPath = resolve(mediaDir, `${rawName}.toml`);
-  const mediaDirPrefix = mediaDir.endsWith(sep) ? mediaDir : `${mediaDir}${sep}`;
+  const mediaDirPrefix = mediaDir.endsWith(sep)
+    ? mediaDir
+    : `${mediaDir}${sep}`;
 
   if (!tomlPath.startsWith(mediaDirPrefix)) {
     throw new Error(`Media reference escapes media directory: "${ref}"`);
@@ -79,7 +86,11 @@ export function resolveMediaRef(
   let description: string | Record<string, string> | undefined;
   if (typeof rawDesc === "string") {
     description = rawDesc;
-  } else if (rawDesc && typeof rawDesc === "object" && !Array.isArray(rawDesc)) {
+  } else if (
+    rawDesc &&
+    typeof rawDesc === "object" &&
+    !Array.isArray(rawDesc)
+  ) {
     description = Object.fromEntries(
       Object.entries(rawDesc).filter(
         (entry): entry is [string, string] => typeof entry[1] === "string"

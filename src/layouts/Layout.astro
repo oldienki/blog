@@ -49,8 +49,18 @@ const siteOrigin = Astro.site ?? Astro.url;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href={getAssetPath("favicon.ico")} sizes="32x32" />
-    <link rel="icon" type="image/png" sizes="32x32" href={getAssetPath("favicon-32x32.png")} />
-    <link rel="icon" type="image/png" sizes="16x16" href={getAssetPath("favicon-16x16.png")} />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href={getAssetPath("favicon-32x32.png")}
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="16x16"
+      href={getAssetPath("favicon-16x16.png")}
+    />
     <link rel="canonical" href={canonicalURL} />
     <meta name="generator" content={Astro.generator} />
 
@@ -91,22 +101,19 @@ const siteOrigin = Astro.site ?? Astro.url;
     />
 
     <!-- Alternate language links -->
-    {
-      SUPPORTED_LANGS.map(l => (
-        <link
-          rel="alternate"
-          hreflang={l}
-          href={new URL(getLocalizedPath(l, Astro.url.pathname), siteOrigin)}
-        />
-      ))
-    }
+    {SUPPORTED_LANGS.map(l => (
+      <link
+        rel="alternate"
+        hreflang={l}
+        href={new URL(getLocalizedPath(l, Astro.url.pathname), siteOrigin)}
+      />
+    ))}
     <link
       rel="alternate"
       hreflang="x-default"
-      href={new URL(
-        getLocalizedPath(DEFAULT_LANG, Astro.url.pathname),
-        siteOrigin
-      )}
+      href={
+        new URL(getLocalizedPath(DEFAULT_LANG, Astro.url.pathname), siteOrigin)
+      }
     />
 
     <!-- Filled at runtime by theme.ts to match the current background colour -->
@@ -115,14 +122,9 @@ const siteOrigin = Astro.site ?? Astro.url;
     <!-- Extra head content injected by child layouts (e.g. JSON-LD, article meta) -->
     <slot name="head" />
 
-    {
-      site.googleVerification && (
-        <meta
-          name="google-site-verification"
-          content={site.googleVerification}
-        />
-      )
-    }
+    {site.googleVerification && (
+      <meta name="google-site-verification" content={site.googleVerification} />
+    )}
 
     <!--
       Inline FOUC-prevention script: sets data-theme on <html> before
@@ -147,9 +149,7 @@ const siteOrigin = Astro.site ?? Astro.url;
 
     <CustomHead {title} {description} />
   </head>
-  <body
-    class="bg-background font-app text-foreground selection:bg-accent/75 selection:text-accent-foreground flex min-h-svh flex-col"
-  >
+  <body class="bg-background font-app text-foreground selection:bg-accent/75 selection:text-accent-foreground flex min-h-svh flex-col">
     <slot />
     <script>
       import "@/scripts/theme";
