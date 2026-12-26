@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""Maintain diagram/<name>.toml descriptors: translate Cyrillic Mermaid labels
+via `agy`, render SVGs via `beautiful-mermaid` (with Docker `mermaid-cli`
+fallback), optimize via SVGO, and write localized SVGs back into the TOML file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent
+DIAGRAM_DIR = REPO_ROOT / "diagram"
+RENDER_HELPER = REPO_ROOT / "scripts" / "render-diagram.mjs"
+
+TARGET_LANGS = ("en", "es")
+ALL_LANGS = ("ru", "en", "es")
+
+DEFAULT_AGY_CMD = (
+    "agy --dangerously-skip-permissions "
+    "--disable-slash-commands "
+    "--print-timeout 180s"
+)
+DEFAULT_MODEL = "gemini-4-hydrogen-low"
+DEFAULT_DOCKER_IMAGE = "ghcr.io/mermaid-js/mermaid-cli/mermaid-cli"
+THEME_VERSION = "v1"
+
+CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
+BEAUTIFUL_HEADERS = {
+    "flowchart",
+    "graph",
+    "sequencediagram",
+    "statediagram",
+    "statediagram-v2",
+    "classdiagram",
+    "erdiagram",
+    "xychart-beta",
+}
+
+
+def has_cyrillic(text: str) -> bool:
+    return bool(CYRILLIC_RE.search(text))
+
+
+def normalize_source(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def slugify_id_part(name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-")
+    return cleaned or "diagram"
+
+
+def detect_mermaid_header(source: str) -> str:
+    """Extract the lowercased Mermaid diagram type keyword after skipping
+    leading YAML frontmatter, blank lines, comments, and `%%{...}%%` directives.
+    """
+    lines = normalize_source(source).split("\n")
+    idx = 0
+
+    # Skip optional YAML frontmatter block (`--- ... ---`)
+    while idx < len(lines) and not lines[idx].strip():
+        idx += 1
+    if idx < len(lines) and lines[idx].strip() == "---":
+        idx += 1
+        while idx < len(lines) and lines[idx].strip() != "---":
+            idx += 1
+        if idx < len(lines):
+            idx += 1
+
+    in_directive = False
+    while idx < len(lines):
+        stripped = lines[idx].strip()
+        idx += 1
+        if not stripped:
+            continue
+        if in_directive:
+            if "}%%" in stripped:
+                in_directive = False
+            continue
+        if stripped.startswith("%%{"):
+            if "}%%" not in stripped:
+                in_directive = True
+            continue
+        if stripped.startswith("%%"):
+            continue
+        first_token = stripped.split()[0]
+        return first_token.lower().rstrip(":")
+
+    return ""
+
+
+def supports_beautiful_mermaid(source: str) -> bool:
+    return detect_mermaid_header(source) in BEAUTIFUL_HEADERS
+
+
+def build_translation_prompt(source: str) -> str:
+    return (
+        "Translate the following Mermaid diagram into English (`en`) and Spanish (`es`).\n"
+        "Strict rules:\n"
+        "1. Translate ONLY Cyrillic words and Russian phrases in labels, titles, and notes.\n"
+        "2. Do NOT translate existing English words, technical acronyms, protocol names, "
+        "hardware pin names, or identifiers (e.g., UART, TX, RX, GND, USB-C, GPIO, Bootloader).\n"
+        "3. Preserve all Mermaid syntax, keywords, directives, node IDs, arrows, quotes, "
+        "and layout structure verbatim.\n"
+        "4. Do NOT modify any files or run any commands.\n"
+        '5. Return ONLY a valid JSON object with exact keys `"en"` and `"es"` mapping to '
+        "the translated Mermaid strings.\n\n"
+        "Mermaid source:\n"
+        "```mermaid\n"
+        f"{source}\n"
+        "```\n"
+    )
+
+
+def parse_agy_json(raw_output: str) -> dict[str, str]:
+    text = raw_output.strip()
+    fence_match = re.search(r"```(?:json)?\s*\n([\s\S]*?)\n```", text)
+    candidate = fence_match.group(1).strip() if fence_match else text
+
+    if not candidate.startswith("{"):
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start != -1 and end > start:
+            candidate = candidate[start : end + 1]
+
+    try:
+        parsed = json.loads(candidate)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON from agy: {exc}") from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Expected JSON object from agy")
+
+    result: dict[str, str] = {}
+    for lang in TARGET_LANGS:
+        val = parsed.get(lang)
+        if not isinstance(val, str) or not val.strip():
+            raise ValueError(f"Missing non-empty '{lang}' translation in agy output")
+        result[lang] = normalize_source(val)
+    return result
+
+
+def translate_source(
+    source: str,
+    *,
+    base_agy_cmd: list[str],
+    model: str,
+    cwd: Path = REPO_ROOT,
+) -> dict[str, str]:
+    prompt = build_translation_prompt(source)
+    cmd = [*base_agy_cmd, "--model", model, "-p", prompt]
+    res = subprocess.run(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        err_msg = (res.stderr or res.stdout or "").strip()
+        raise RuntimeError(f"agy exited with code {res.returncode}: {err_msg}")
+    return parse_agy_json(res.stdout)
+
+
+def _call_node_helper(payload: dict[str, object], helper_path: Path) -> dict[str, object]:
+    res = subprocess.run(
+        ["node", str(helper_path)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"render-diagram.mjs exited with code {res.returncode}: {res.stderr.strip()}"
+        )
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Invalid JSON from render-diagram.mjs: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("Unexpected non-object response from render-diagram.mjs")
+    return data
+
+
+def render_with_beautiful(
+    source: str,
+    id_prefix: str,
+    *,
+    helper_path: Path = RENDER_HELPER,
+) -> tuple[bool, str]:
+    resp = _call_node_helper(
+        {"action": "render", "source": source, "idPrefix": id_prefix},
+        helper_path=helper_path,
+    )
+    if resp.get("ok") is True and isinstance(resp.get("svg"), str):
+        return True, resp["svg"]
+    return False, str(resp.get("error", "Unknown beautiful-mermaid error"))
+
+
+def optimize_svg_via_helper(
+    svg: str,
+    id_prefix: str,
+    *,
+    helper_path: Path = RENDER_HELPER,
+) -> str:
+    resp = _call_node_helper(
+        {"action": "optimize", "svg": svg, "idPrefix": id_prefix},
+        helper_path=helper_path,
+    )
+    if resp.get("ok") is True and isinstance(resp.get("svg"), str):
+        return resp["svg"]
+    raise RuntimeError(f"SVGO optimization failed: {resp.get('error', 'unknown error')}")
+
+
+def mermaid_theme_config(mode: str) -> dict[str, object]:
+    if mode == "dark":
+        return {
+            "theme": "base",
+            "darkMode": True,
+            "fontFamily": "Google Sans Code, monospace",
+            "themeVariables": {
+                "background": "#212737",
+                "primaryColor": "#343f60",
+                "primaryTextColor": "#eaedf3",
+                "primaryBorderColor": "#ff6b01",
+                "lineColor": "#ff6b01",
+                "secondaryColor": "#2a3248",
+                "tertiaryColor": "#212737",
+                "mainBkg": "#2a3248",
+                "nodeBorder": "#ab4b08",
+                "clusterBkg": "#262e42",
+                "clusterBorder": "#ab4b08",
+                "edgeLabelBackground": "#212737",
+                "textColor": "#eaedf3",
+            },
+        }
+    return {
+        "theme": "base",
+        "darkMode": False,
+        "fontFamily": "Google Sans Code, monospace",
+        "themeVariables": {
+            "background": "#fdfdfd",
+            "primaryColor": "#e6e6e6",
+            "primaryTextColor": "#282728",
+            "primaryBorderColor": "#006cac",
+            "lineColor": "#006cac",
+            "secondaryColor": "#f3f4f6",
+            "tertiaryColor": "#ece9e9",
+            "mainBkg": "#f7f7f7",
+            "nodeBorder": "#006cac",
+            "clusterBkg": "#f3f4f6",
+            "clusterBorder": "#ece9e9",
+            "edgeLabelBackground": "#fdfdfd",
+            "textColor": "#282728",
+        },
+    }
+
+
+def render_with_docker(
+    source: str,
+    slug: str,
+    *,
+    docker_image: str = DEFAULT_DOCKER_IMAGE,
+    helper_path: Path = RENDER_HELPER,
+) -> tuple[str, str]:
+    with tempfile.TemporaryDirectory(prefix="diagram-mmdc-") as tmpdir:
+        tmp_path = Path(tmpdir)
+        input_file = tmp_path / "input.mmd"
+        input_file.write_text(source + "\n", encoding="utf-8")
+
+        uid_gid = f"{os.getuid()}:{os.getgid()}"
+        rendered: dict[str, str] = {}
+
+        for mode, prefix_tag in (("light", "l"), ("dark", "d")):
+            cfg_file = tmp_path / f"{mode}.json"
+            out_file = tmp_path / f"{mode}.svg"
+            cfg_file.write_text(
+                json.dumps(mermaid_theme_config(mode), indent=2),
+                encoding="utf-8",
+            )
+            cmd = [
+                "docker",
+                "run",
+                "--rm",
+                "-u",
+                uid_gid,
+                "-e",
+                "HOME=/tmp",
+                "-v",
+                f"{tmp_path}:/data",
+                docker_image,
+                "-i",
+                "/data/input.mmd",
+                "-o",
+                f"/data/{mode}.svg",
+                "-c",
+                f"/data/{mode}.json",
+                "-b",
+                "transparent",
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if res.returncode != 0 or not out_file.is_file():
+                err = (res.stderr or res.stdout or "").strip()
+                raise RuntimeError(
+                    f"Docker mermaid-cli failed ({mode}, exit {res.returncode}): {err}"
+                )
+            raw_svg = out_file.read_text(encoding="utf-8")
+            rendered[mode] = optimize_svg_via_helper(
+                raw_svg,
+                f"d-{slug}-{prefix_tag}-",
+                helper_path=helper_path,
+            )
+
+        return rendered["light"], rendered["dark"]
+
+
+def format_toml_scalar(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    raise TypeError(f"Unsupported TOML scalar type: {type(value)!r}")
+
+
+def format_toml_multiline(text: str, *, literal: bool = False) -> str:
+    if (
+        literal
+        and "'''" not in text
+        and "\r" not in text
+        and not text.startswith("'")
+        and not text.endswith("'")
+    ):
+        if "\n" in text:
+            return f"'''\n{text}'''"
+        return f"'''{text}'''"
+
+    if "\n" not in text:
+        return json.dumps(text, ensure_ascii=False)
+
+    escaped = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    if escaped.endswith('"'):
+        escaped = escaped[:-1] + '\\"'
+    return f'"""\n{escaped}"""'
+
+
+def serialize_diagram_toml(data: dict[str, object]) -> str:
+    lines: list[str] = []
+
+    if data.get("browser") is True:
+        lines.append("browser = true")
+    elif data.get("browser") is False:
+        lines.append("browser = false")
+
+    if data.get("caption") is True:
+        lines.append("caption = true")
+    elif data.get("caption") is False:
+        lines.append("caption = false")
+
+    source = str(data["source"])
+    lines.append(f"source = {format_toml_multiline(source, literal=False)}")
+
+    if isinstance(data.get("source_sha256"), str):
+        lines.append(f"source_sha256 = {format_toml_scalar(data['source_sha256'])}")
+
+    if isinstance(data.get("renderer"), str):
+        lines.append(f"renderer = {format_toml_scalar(data['renderer'])}")
+
+    translation = data.get("translation")
+    if isinstance(translation, dict) and translation:
+        lines.append("")
+        lines.append("[translation]")
+        for lang in (*TARGET_LANGS, *(k for k in translation if k not in TARGET_LANGS)):
+            val = translation.get(lang)
+            if isinstance(val, str):
+                lines.append(f"{lang} = {format_toml_multiline(val, literal=False)}")
+
+    render_hashes = data.get("render_sha256")
+    if isinstance(render_hashes, dict) and render_hashes:
+        lines.append("")
+        lines.append("[render_sha256]")
+        ordered = ["default", *ALL_LANGS]
+        keys = [k for k in ordered if k in render_hashes] + [
+            k for k in render_hashes if k not in ordered
+        ]
+        for k in keys:
+            val = render_hashes[k]
+            if isinstance(val, str):
+                lines.append(f"{k} = {format_toml_scalar(val)}")
+
+    svg_table = data.get("svg")
+    if isinstance(svg_table, dict) and svg_table:
+        ordered = ["default", *ALL_LANGS]
+        if isinstance(svg_table.get("light"), dict) and isinstance(
+            svg_table.get("dark"), dict
+        ):
+            for mode in ("light", "dark"):
+                sub = svg_table[mode]
+                assert isinstance(sub, dict)
+                lines.append("")
+                lines.append(f"[svg.{mode}]")
+                keys = [k for k in ordered if k in sub] + [
+                    k for k in sub if k not in ordered
+                ]
+                for k in keys:
+                    val = sub[k]
+                    if isinstance(val, str):
+                        lines.append(f"{k} = {format_toml_multiline(val, literal=True)}")
+        else:
+            lines.append("")
+            lines.append("[svg]")
+            keys = [k for k in ordered if k in svg_table] + [
+                k for k in svg_table if k not in ordered
+            ]
+            for k in keys:
+                val = svg_table[k]
+                if isinstance(val, str):
+                    lines.append(f"{k} = {format_toml_multiline(val, literal=True)}")
+
+    return "\n".join(lines) + "\n"
+
+
+def write_diagram_toml(path: Path, data: dict[str, object]) -> None:
+    content = serialize_diagram_toml(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(tmp_name, path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def compute_render_hash(mermaid_text: str, renderer: str) -> str:
+    return sha256_text(f"{THEME_VERSION}\n{renderer}\n{mermaid_text}")
+
+
+def _extract_existing_svgs(
+    data: dict[str, object], renderer: str
+) -> dict[str, object]:
+    raw_svg = data.get("svg")
+    if not isinstance(raw_svg, dict):
+        return {}
+    if renderer == "browser":
+        light = raw_svg.get("light")
+        dark = raw_svg.get("dark")
+        if isinstance(light, dict) and isinstance(dark, dict):
+            return {
+                "light": {str(k): str(v) for k, v in light.items() if isinstance(v, str)},
+                "dark": {str(k): str(v) for k, v in dark.items() if isinstance(v, str)},
+            }
+        return {}
+    return {str(k): str(v) for k, v in raw_svg.items() if isinstance(v, str)}
+
+
+def process_diagram(
+    toml_path: Path,
+    *,
+    force: bool = False,
+    rerender: bool = False,
+    no_translate: bool = False,
+    dry_run: bool = False,
+    base_agy_cmd: list[str] | None = None,
+    model: str = DEFAULT_MODEL,
+    docker_image: str = DEFAULT_DOCKER_IMAGE,
+    helper_path: Path = RENDER_HELPER,
+) -> str:
+    rel_label = toml_path.name
+    try:
+        with toml_path.open("rb") as f:
+            data = tomllib.load(f)
+    except Exception as exc:
+        print(f"[ERROR] Invalid TOML in {rel_label}: {exc}", file=sys.stderr)
+        return "error"
+
+    raw_source = data.get("source")
+    if not isinstance(raw_source, str) or not raw_source.strip():
+        print(f"[ERROR] Missing non-empty `source` in {rel_label}", file=sys.stderr)
+        return "error"
+
+    source = normalize_source(raw_source)
+    source_sha = sha256_text(source)
+    prev_source_sha = data.get("source_sha256")
+    source_changed = prev_source_sha != source_sha
+
+    force_browser = bool(data.get("browser", False))
+    caption = data.get("caption")
+    slug = slugify_id_part(toml_path.stem)
+    cyrillic = has_cyrillic(source)
+
+    existing_translation = data.get("translation")
+    translations: dict[str, str] = {}
+    if isinstance(existing_translation, dict):
+        for lang in TARGET_LANGS:
+            val = existing_translation.get(lang)
+            if isinstance(val, str) and val.strip():
+                translations[lang] = normalize_source(val)
+
+    needs_translation = cyrillic and (
+        force or source_changed or any(lang not in translations for lang in TARGET_LANGS)
+    )
+
+    if needs_translation and not no_translate:
+        if dry_run:
+            print(f"[DRY-RUN] Would translate Cyrillic labels in {rel_label} via agy")
+        else:
+            agy_cmd = base_agy_cmd if base_agy_cmd is not None else shlex.split(DEFAULT_AGY_CMD)
+            print(f"[TRANSLATE] {rel_label} (ru -> en, es)", flush=True)
+            t0 = time.monotonic()
+            try:
+                translations = translate_source(
+                    source, base_agy_cmd=agy_cmd, model=model
+                )
+            except Exception as exc:
+                print(
+                    f"[ERROR] Translation failed for {rel_label}: {exc}",
+                    file=sys.stderr,
+                )
+                return "error"
+            print(
+                f"[TRANSLATE] Done {rel_label} ({time.monotonic() - t0:.1f}s)",
+                flush=True,
+            )
+
+    if cyrillic:
+        targets: dict[str, str] = {"ru": source}
+        for lang in TARGET_LANGS:
+            if lang in translations:
+                targets[lang] = translations[lang]
+    else:
+        translations = {}
+        targets = {"default": source}
+
+    preferred_renderer = (
+        "browser"
+        if force_browser or not supports_beautiful_mermaid(source)
+        else "beautiful"
+    )
+
+    prev_renderer = data.get("renderer")
+    prev_render_hashes = data.get("render_sha256")
+    if not isinstance(prev_render_hashes, dict):
+        prev_render_hashes = {}
+
+    existing_svgs = _extract_existing_svgs(data, preferred_renderer)
+
+    def target_is_cached(key: str, text: str, renderer: str) -> bool:
+        if force or rerender or prev_renderer != renderer:
+            return False
+        expected_hash = compute_render_hash(text, renderer)
+        if prev_render_hashes.get(key) != expected_hash:
+            return False
+        if renderer == "browser":
+            light = existing_svgs.get("light")
+            dark = existing_svgs.get("dark")
+            return (
+                isinstance(light, dict)
+                and isinstance(dark, dict)
+                and isinstance(light.get(key), str)
+                and isinstance(dark.get(key), str)
+            )
+        return isinstance(existing_svgs.get(key), str)
+
+    stale_keys = [
+        k for k, text in targets.items() if not target_is_cached(k, text, preferred_renderer)
+    ]
+    extra_keys_removed = set(prev_render_hashes.keys()) != set(targets.keys())
+    translation_removed = (not cyrillic) and ("translation" in data)
+
+    if not stale_keys and not source_changed and not extra_keys_removed and not translation_removed:
+        print(f"[SKIP] {rel_label} (up to date)")
+        return "skipped"
+
+    if dry_run:
+        print(
+            f"[DRY-RUN] Would render {rel_label} keys={stale_keys or list(targets.keys())} "
+            f"via {preferred_renderer}"
+        )
+        return "dry-run"
+
+    actual_renderer = preferred_renderer
+    new_render_hashes: dict[str, str] = {}
+    new_svg: dict[str, object] = {}
+
+    if actual_renderer == "beautiful":
+        beautiful_svgs: dict[str, str] = {}
+        fallback_reason: str | None = None
+        for key, text in targets.items():
+            if target_is_cached(key, text, "beautiful"):
+                beautiful_svgs[key] = str(existing_svgs[key])
+                new_render_hashes[key] = compute_render_hash(text, "beautiful")
+                continue
+            ok, payload = render_with_beautiful(
+                text, f"d-{slug}-", helper_path=helper_path
+            )
+            if not ok:
+                fallback_reason = payload
+                break
+            beautiful_svgs[key] = payload
+            new_render_hashes[key] = compute_render_hash(text, "beautiful")
+
+        if fallback_reason is None:
+            new_svg = beautiful_svgs
+        else:
+            print(
+                f"[FALLBACK] {rel_label}: beautiful-mermaid could not render "
+                f"({fallback_reason}); switching to Docker mermaid-cli",
+                flush=True,
+            )
+            actual_renderer = "browser"
+            existing_svgs = _extract_existing_svgs(data, "browser")
+            new_render_hashes = {}
+
+    if actual_renderer == "browser":
+        light_map: dict[str, str] = {}
+        dark_map: dict[str, str] = {}
+        existing_light = (
+            existing_svgs.get("light") if isinstance(existing_svgs.get("light"), dict) else {}
+        )
+        existing_dark = (
+            existing_svgs.get("dark") if isinstance(existing_svgs.get("dark"), dict) else {}
+        )
+        for key, text in targets.items():
+            if target_is_cached(key, text, "browser"):
+                light_map[key] = str(existing_light[key])
+                dark_map[key] = str(existing_dark[key])
+                new_render_hashes[key] = compute_render_hash(text, "browser")
+                continue
+            print(f"[RENDER:docker] {rel_label} [{key}]", flush=True)
+            try:
+                light_svg, dark_svg = render_with_docker(
+                    text,
+                    slug,
+                    docker_image=docker_image,
+                    helper_path=helper_path,
+                )
+            except Exception as exc:
+                print(
+                    f"[ERROR] Docker rendering failed for {rel_label} [{key}]: {exc}",
+                    file=sys.stderr,
+                )
+                return "error"
+            light_map[key] = light_svg
+            dark_map[key] = dark_svg
+            new_render_hashes[key] = compute_render_hash(text, "browser")
+        new_svg = {"light": light_map, "dark": dark_map}
+
+    updated: dict[str, object] = {}
+    if "browser" in data and isinstance(data["browser"], bool):
+        updated["browser"] = data["browser"]
+    if isinstance(caption, bool):
+        updated["caption"] = caption
+    updated["source"] = source
+    updated["source_sha256"] = source_sha
+    updated["renderer"] = actual_renderer
+    if translations:
+        updated["translation"] = translations
+    updated["render_sha256"] = new_render_hashes
+    updated["svg"] = new_svg
+
+    write_diagram_toml(toml_path, updated)
+    print(f"[UPDATED] {rel_label} (renderer={actual_renderer}, keys={list(targets.keys())})")
+    return "updated"
+
+
+def collect_diagram_files(diagram_dir: Path, names: list[str]) -> list[Path]:
+    if not names:
+        if not diagram_dir.is_dir():
+            return []
+        return sorted(p for p in diagram_dir.iterdir() if p.is_file() and p.suffix == ".toml")
+
+    files: list[Path] = []
+    for raw in names:
+        candidate = Path(raw)
+        if candidate.is_file():
+            files.append(candidate)
+            continue
+        clean = raw.strip().removesuffix(".toml")
+        if "/" in clean or "\\" in clean or ".." in clean:
+            raise ValueError(f"Invalid diagram name (flat directory only): {raw}")
+        target = diagram_dir / f"{clean}.toml"
+        if not target.is_file():
+            raise FileNotFoundError(f"Diagram file not found: {target}")
+        files.append(target)
+    return files
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Translate Cyrillic Mermaid labels via agy and render localized, "
+            "SVGO-optimized SVGs into diagram/<name>.toml files."
+        )
+    )
+    parser.add_argument(
+        "diagrams",
+        nargs="*",
+        help="Optional diagram name(s) or path(s). If omitted, scans diagram/*.toml.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-translate and re-render all selected diagrams.",
+    )
+    parser.add_argument(
+        "--rerender",
+        action="store_true",
+        help="Re-render SVGs without invoking agy translation.",
+    )
+    parser.add_argument(
+        "--no-translate",
+        action="store_true",
+        help="Skip agy translation even if translations are missing or outdated.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show planned actions without translating, rendering, or writing files.",
+    )
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help=f"agy model name (default: {DEFAULT_MODEL}).",
+    )
+    parser.add_argument(
+        "--docker-image",
+        default=DEFAULT_DOCKER_IMAGE,
+        help=f"Docker mermaid-cli image (default: {DEFAULT_DOCKER_IMAGE}).",
+    )
+    parser.add_argument(
+        "--diagram-dir",
+        type=Path,
+        default=DIAGRAM_DIR,
+        help="Directory containing flat *.toml diagram files (default: diagram/).",
+    )
+
+    args = parser.parse_args(argv)
+
+    try:
+        files = collect_diagram_files(args.diagram_dir, args.diagrams)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+    if not files:
+        print(f"[INFO] No diagram *.toml files found in {args.diagram_dir}")
+        return 0
+
+    had_error = False
+    for path in files:
+        status = process_diagram(
+            path,
+            force=args.force,
+            rerender=args.rerender,
+            no_translate=args.no_translate,
+            dry_run=args.dry_run,
+            model=args.model,
+            docker_image=args.docker_image,
+        )
+        if status == "error":
+            had_error = True
+
+    return 1 if had_error else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
