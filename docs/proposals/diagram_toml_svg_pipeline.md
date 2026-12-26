@@ -136,10 +136,10 @@ Therefore, create a Standard change plan in `project/PLAN_diagram_toml_svg_pipel
   - `scripts/render-diagram.mjs` (new)
   - `tests/render-diagram.test.mjs` (new)
 - **Approach:**
-  - Run `pnpm add -D beautiful-mermaid svgo hast-util-from-html`.
+  - Run `pnpm add hast-util-from-html` (matching `smol-toml` and `rehype-callouts` in `dependencies`) and `pnpm add -D beautiful-mermaid svgo`.
   - Implement `scripts/render-diagram.mjs` with two exported functions and a JSON stdin/stdout CLI mode:
     - `renderBeautifulMermaid(source, options)`: calls `renderMermaidSVG` with `bg: "var(--background)"`, `fg: "var(--foreground)"`, `accent: "var(--accent)"`, `transparent: true`, and `font: "Google Sans Code, monospace"`.
-    - `optimizeAndPrefixSvg(svg, idPrefix)`: runs `svgo` (preserving `viewBox`, disabling `removeViewBox` and destructive `<style>` stripping) and rewrites every `id="..."`, `url(#...)`, `href="#..."`, `xlink:href="#..."`, and `#id` selector inside `<style>` with `idPrefix`.
+    - `optimizeAndPrefixSvg(svg, idPrefix)`: runs `svgo` (preserving `viewBox`, disabling destructive `<style>` stripping), normalizes `xlink:href` to `href` and removes unused `xmlns:xlink` for MDX compatibility, and rewrites every `id="..."`, `url(#...)`, `href="#..."`, and `#id` selector inside `<style>` with `idPrefix`.
   - Use `process.stdout.write` and `process.stderr.write` instead of `console.*` to satisfy [eslint.config.js](eslint.config.js).
 - **Tips and hints:**
   - Verify `beautiful-mermaid`'s exact option names against its installed `.d.ts` file before finalizing options.
@@ -167,7 +167,7 @@ Therefore, create a Standard change plan in `project/PLAN_diagram_toml_svg_pipel
   - Support CLI flags: optional diagram names, `--force`, `--rerender`, `--no-translate`, `--dry-run`, `--model`, `--docker-image`.
 - **Tips and hints:**
   - Handle Mermaid frontmatter (`--- ... ---`) or `%%{init:...}%%` directives before checking the diagram header keyword.
-  - Mount the temp directory with `-u <uid>:<gid>` in `docker run` so generated SVGs are readable and removable by the host user.
+  - Mount the temp directory with `-u <uid>:<gid>` and `-e HOME=/tmp` in `docker run` so Chromium has a writable home directory and host owns generated SVGs.
   - Parse `agy` stdout defensively by stripping optional Markdown code fences before `json.loads`.
   - Run `python3 -m unittest discover -s tests -p "test_*.py"`.
 - **References:**
@@ -191,6 +191,8 @@ Therefore, create a Standard change plan in `project/PLAN_diagram_toml_svg_pipel
     - Parse `diagram/<name>.toml` with `smol-toml`. Fail the build with a clear error if the file or required SVG key is missing.
     - Select `lang` key (`ru`/`en`/`es`) or fall back to `default` (for non-Cyrillic diagrams).
   - In `src/utils/rehypeDiagram.ts`:
+    - Import `./diagram.ts` with an explicit `.ts` extension and use `import type` for type-only imports (`allowImportingTsExtensions` and `verbatimModuleSyntax` in `astro/tsconfigs/base.json`), so `node --test` and Astro both load the module without transpilation.
+    - Infer locale from `file?.path ?? file?.history?.[0]` (supporting both `/` and `\` separators).
     - Walk HAST parents. Replace either a standalone `<p><img src="diagram:<name>"></p>` or an inline `<img src="diagram:<name>">` with a `<figure class="diagram-wrapper">`.
     - Parse SVG strings into HAST elements using `fromHtml(svg, { fragment: true })` from `hast-util-from-html`.
     - When a diagram appears more than once in the same file, suffix its SVG IDs with `-2`, `-3`, etc.
@@ -246,11 +248,11 @@ Using `beautiful-mermaid` first gives instant local iteration and single CSS-var
 
 ### Tips and Hints
 
-- Node 24+ (and local Node 26) runs TypeScript test files directly via `node --test`, so no extra JS test framework is needed.
+- Node 24+ (and local Node 26) runs TypeScript test files directly via `node --test`, so no extra JS test framework is needed. Use explicit `.ts` relative import specifiers (`./diagram.ts`) and `import type` so `node --test` and `astro check` both pass.
 - Python 3.12 stdlib includes `tomllib` and `unittest`; avoid adding third-party Python dependencies so `./update-diagram` works without a virtualenv like `upload-media` and `translate`.
 - Always quote TOML SVG strings safely: prefer `'''...'''` literal strings when the SVG contains no `'''`, and fall back to escaped `"""..."""` otherwise.
 - Never allow `agy` to edit `diagram/*.toml` directly, because large SVG blocks waste tokens and risk malformed TOML.
-- Check that `.prettierignore` or `eslint.config.js` does not reject new `scripts/` or `tests/` files during `pnpm run lint` and `pnpm run format:check`.
+- [eslint.config.js](eslint.config.js) lints `scripts/` and `tests/` with `no-console: error`, while [.prettierignore](.prettierignore) ignores top-level paths outside its allowlist. Keep all JS/TS files free of `console.*`.
 
 ### Reference Material
 
@@ -310,3 +312,15 @@ Tests use built-in `node --test` (for Node/TypeScript) and `python3 -m unittest`
 
 - **None (`blocking`):** All blocking decisions are resolved.
 - **`non-blocking` — Docker image pinning:** Pinning `ghcr.io/mermaid-js/mermaid-cli/mermaid-cli` to a specific minor tag vs `:latest` can be adjusted via `--docker-image` or a constant in `update-diagram`.
+
+## Validation Record
+
+- **Date:** 2026-12-26 (validated per [VALIDATE.md](agentic/VALIDATE.md))
+- **Findings:** 0 `critical`, 4 `warning`, 1 `note`
+- **Resolved in place:**
+  1. (`warning`) Required explicit `.ts` relative imports and `import type` in `src/utils/rehypeDiagram.ts` and `tests/diagram.test.ts` to satisfy both `node --test` and `astro/tsconfigs/base.json`.
+  2. (`warning`) Moved `hast-util-from-html` from `devDependencies` to `dependencies` to match `smol-toml` and `rehype-callouts`.
+  3. (`warning`) Added `file?.path ?? file?.history?.[0]` locale lookup and `xlink:href` → `href` normalization for MDX compatibility.
+  4. (`warning`) Added `-e HOME=/tmp` alongside `-u <uid>:<gid>` in Docker `mermaid-cli` invocation so Chromium has a writable home directory.
+  5. (`note`) Documented ESLint (`no-console: error`) and `.prettierignore` behavior for `scripts/` and `tests/`.
+- **Remaining open findings:** None.
