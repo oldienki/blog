@@ -17,6 +17,7 @@ import {
 import { transformerFileName } from "./src/utils/transformers/fileName";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
 import { rehypeMedia } from "./src/utils/rehypeMedia";
+import { rehypeDiagram } from "./src/utils/rehypeDiagram";
 import {
   inlineTocDeprecation,
   rehypeInlineToc,
@@ -54,6 +55,7 @@ export default defineConfig({
         rehypeCallouts,
         rehypeTableWrapper,
         [rehypeMedia, { baseUrl: config.site.mediaBaseUrl }],
+        rehypeDiagram,
       ],
     }),
     shikiConfig: {
