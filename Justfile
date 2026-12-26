@@ -6,6 +6,10 @@ default:
 upload *args:
     ./upload-media {{args}}
 
+# Translate Cyrillic Mermaid labels and render localized SVGs into diagram/*.toml
+diagrams *args:
+    ./update-diagram {{args}}
+
 # Translate missing or outdated posts/pages
 translate *args:
     ./translate {{args}}
@@ -18,5 +22,5 @@ sync *args:
 start *args:
     pnpm dev {{args}}
 
-# Upload media and run translations
-refresh: upload translate
+# Upload media, update diagrams, and run translations
+refresh: upload diagrams translate

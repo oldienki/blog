@@ -1,4 +1,4 @@
-<!-- Generated: 2026-12-26 | Base commit: 3fc1ee0 -->
+<!-- Generated: 2026-12-26 | Base commit: 00f9c05 -->
 
 # Project Architecture: SysNotes Blog
 
@@ -41,6 +41,12 @@ classDiagram
         +number height
         +Record description
     }
+    class DiagramEntry {
+        +string name
+        +boolean caption
+        +string renderer
+        +DiagramSvgPayload payload
+    }
     class TagMap {
         +string ruTag
         +string en
@@ -56,6 +62,8 @@ classDiagram
 
     Post --> MediaEntry : references via media:name
     Page --> MediaEntry : references via media:name
+    Post --> DiagramEntry : references via diagram:name
+    Page --> DiagramEntry : references via diagram:name
     Post --> TagMap : maps tags across locales
     SiteConfig --> MediaEntry : sets mediaBaseUrl
 ```
@@ -67,11 +75,14 @@ The codebase separates into 3 subsystems: Astro static site generation (`src/`),
 ```mermaid
 flowchart TD
     JUST[Justfile] --> UM[upload-media CLI]
+    JUST --> UD[update-diagram CLI]
     JUST --> TR[translate CLI]
     JUST --> DEV[pnpm dev]
 
     UM --> MSRC[media/src raw images]
     UM --> MTOML[media/*.toml catalog]
+    UD --> RHELP[scripts/render-diagram.mjs]
+    UD --> DTOML[diagram/*.toml catalog]
     TR --> CONTENT[src/content/posts & pages]
     TR --> TAGS[tags.toml]
 
@@ -79,12 +90,15 @@ flowchart TD
     CFG --> SHIKI[Shiki highlighter]
     CFG --> AUTOPUB[autoPubDatetime integration]
     UNI --> RMEDIA[rehypeMedia]
+    UNI --> RDIAG[rehypeDiagram]
     UNI --> RTABLE[rehypeTableWrapper]
     UNI --> RCALL[rehypeCallouts]
     UNI --> RTOC[rehypeInlineToc]
 
     RMEDIA --> MEDIAUTIL[src/utils/media.ts]
     MEDIAUTIL --> MTOML
+    RDIAG --> DIAGUTIL[src/utils/diagram.ts]
+    DIAGUTIL --> DTOML
     CCONF[src/content.config.ts] --> MEDIAUTIL
     CCONF --> CONTENT
 
@@ -190,6 +204,9 @@ sequenceDiagram
 | Code conforms to Prettier formatting rules | Format | `pnpm run format:check` in `.github/workflows/ci.yml` | Enforced |
 | `media:<name>` references cannot escape `media/` directory | Runtime (build) | Path prefix check in `src/utils/media.ts:48-50` | Enforced |
 | Missing `media:<name>` TOML files fail the Astro build | Runtime (build) | `existsSync` throw in `src/utils/media.ts:52-56` | Enforced |
+| `diagram:<name>` rejects subdirectories and path traversal | Runtime (build) | Flat name regex and prefix check in `src/utils/diagram.ts` + `tests/diagram.test.ts` | Enforced |
+| Missing `diagram:<name>` TOML or SVG fails the Astro build | Runtime (build) | `resolveDiagramRef` throw in `src/utils/diagram.ts` + `tests/diagram.test.ts` | Enforced |
+| Inline diagram SVGs never collide on `id` attributes | Build / CLI | Prefixing in `scripts/render-diagram.mjs` + occurrence suffixing in `src/utils/rehypeDiagram.ts` | Enforced |
 | Frontmatter schemas validate all posts and pages | Compile-time (build) | Zod schema in `src/content.config.ts:22-58` | Enforced |
 | CI build requires zero external credentials or browser binaries | Infrastructure | `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` | Enforced |
 | Theme preference syncs `data-theme` attribute and `.dark` class on `<html>` | Runtime (client) | `reflect()` in `src/scripts/theme.ts:23-35` | Enforced |
