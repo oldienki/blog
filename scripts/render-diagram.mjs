@@ -9,7 +9,7 @@ const BEAUTIFUL_OPTIONS = {
   accent: "var(--accent)",
   muted: "var(--muted-foreground)",
   border: "var(--border)",
-  font: "Google Sans Code",
+  font: "JetBrains Mono",
   transparent: true,
 };
 

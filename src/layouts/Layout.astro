@@ -128,8 +128,13 @@ const siteOrigin = Astro.site ?? Astro.url;
 
     <!-- Font -->
     <Font
-      cssVariable="--font-google-sans-code"
-      preload={[{ subset: "latin", weight: 400, style: "normal" }]}
+      cssVariable="--font-jetbrains-mono"
+      preload={[
+        { subset: "latin", weight: 400, style: "normal" },
+        ...(locale === "ru"
+          ? [{ subset: "cyrillic", weight: 400, style: "normal" }]
+          : []),
+      ]}
     />
 
     <!-- Primary meta -->

@@ -234,19 +234,19 @@ def mermaid_theme_config(mode: str) -> dict[str, object]:
         return {
             "theme": "base",
             "darkMode": True,
-            "fontFamily": "Google Sans Code, monospace",
+            "fontFamily": "JetBrains Mono, monospace",
             "themeVariables": {
                 "background": "#212737",
                 "primaryColor": "#343f60",
                 "primaryTextColor": "#eaedf3",
-                "primaryBorderColor": "#ff6b01",
-                "lineColor": "#ff6b01",
+                "primaryBorderColor": "#33e066",
+                "lineColor": "#33e066",
                 "secondaryColor": "#2a3248",
                 "tertiaryColor": "#212737",
                 "mainBkg": "#2a3248",
-                "nodeBorder": "#ab4b08",
+                "nodeBorder": "#1f7a3d",
                 "clusterBkg": "#262e42",
-                "clusterBorder": "#ab4b08",
+                "clusterBorder": "#1f7a3d",
                 "edgeLabelBackground": "#212737",
                 "textColor": "#eaedf3",
             },
@@ -254,7 +254,7 @@ def mermaid_theme_config(mode: str) -> dict[str, object]:
     return {
         "theme": "base",
         "darkMode": False,
-        "fontFamily": "Google Sans Code, monospace",
+        "fontFamily": "JetBrains Mono, monospace",
         "themeVariables": {
             "background": "#fdfdfd",
             "primaryColor": "#e6e6e6",
