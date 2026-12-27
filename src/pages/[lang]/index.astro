@@ -10,6 +10,7 @@ import Socials from "@/components/Socials.astro";
 import Card from "@/components/Card.astro";
 import LinkButton from "@/components/LinkButton.astro";
 import { getSortedPosts } from "@/utils/getSortedPosts";
+import { getAssetPath } from "@/utils/withBase";
 import { SUPPORTED_LANGS, useTranslations, type Lang } from "@/i18n";
 import config from "@/config";
 
@@ -26,7 +27,7 @@ const sortedPosts = getSortedPosts(posts, lang);
 const featuredPosts = sortedPosts.filter(({ data }) => data.featured);
 const recentPosts = sortedPosts.filter(({ data }) => !data.featured);
 const homePath = getRelativeLocaleUrl(lang, "");
-const rssUrl = getRelativeLocaleUrl(lang, "rss.xml");
+const rssUrl = getAssetPath(`${lang}/rss.xml`);
 ---
 
 <Layout description={t.siteDescription}>

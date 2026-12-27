@@ -1,6 +1,5 @@
 ---
 import { Font } from "astro:assets";
-import { getRelativeLocaleUrl } from "astro:i18n";
 import { ClientRouter } from "astro:transitions";
 import { resolveDefaultOgImagePath } from "@/utils/resolveDefaultOgImagePath";
 import { getAssetPath } from "@/utils/withBase";
@@ -97,7 +96,7 @@ const alternateOgLocales = SUPPORTED_LANGS.filter(l => l !== locale).map(
   l => OG_LOCALE_MAP[l]
 );
 const twitterHandle = resolveTwitterHandle();
-const rssHref = getRelativeLocaleUrl(locale, "rss.xml");
+const rssHref = getAssetPath(`${locale}/rss.xml`);
 const siteOrigin = Astro.site ?? Astro.url;
 ---
 
