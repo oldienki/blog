@@ -37,6 +37,8 @@ export const GET: APIRoute = async ({ props }) => {
     tags: props.data.tags,
     pubDatetime: props.data.pubDatetime,
     ogStyle: props.data.ogStyle,
+    ogBackground: props.data.ogBackground,
+    ogBackgroundOpacity: props.data.ogBackgroundOpacity,
     release: props.data.release,
     siteTitle: config.site.title,
     hostname: new URL(config.site.url).hostname,

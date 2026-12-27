@@ -1,12 +1,17 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import satori, { type Font } from "satori";
 import sharp from "sharp";
+import config from "@/config";
+import { MEDIA_SCHEME, resolveMediaRef } from "@/utils/media";
 
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
+const DEFAULT_BG_OPACITY = 0.5;
 
 let cachedFonts: Font[] | null = null;
+const cachedBgBuffers = new Map<string, Promise<Buffer>>();
 
 async function loadOgFonts(): Promise<Font[]> {
   if (cachedFonts) return cachedFonts;
@@ -68,8 +73,76 @@ function formatDate(date?: Date): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+async function fetchBuffer(url: string): Promise<Buffer> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch OG background image "${url}": HTTP ${response.status}`
+    );
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function loadBackgroundImage(src: string): Promise<Buffer> {
+  const key = src.trim();
+  const existing = cachedBgBuffers.get(key);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    if (key.startsWith(MEDIA_SCHEME)) {
+      const entry = resolveMediaRef(key, {
+        baseUrl: config.site.mediaBaseUrl,
+      });
+      if (entry.source) {
+        const mediaSrcDir = resolve(process.cwd(), "media/src");
+        const localSource = resolve(mediaSrcDir, entry.source);
+        if (
+          localSource.startsWith(`${mediaSrcDir}${sep}`) &&
+          existsSync(localSource)
+        ) {
+          return readFile(localSource);
+        }
+      }
+      return fetchBuffer(entry.url);
+    }
+
+    if (/^https?:\/\//i.test(key)) {
+      return fetchBuffer(key);
+    }
+
+    const publicDir = resolve(process.cwd(), "public");
+    const relPath = key.replace(/^\/+/, "");
+    const publicCandidate = resolve(publicDir, relPath);
+    if (
+      publicCandidate.startsWith(`${publicDir}${sep}`) &&
+      existsSync(publicCandidate)
+    ) {
+      return readFile(publicCandidate);
+    }
+
+    const rootDir = resolve(process.cwd());
+    const rootCandidate = resolve(rootDir, relPath);
+    if (
+      rootCandidate.startsWith(`${rootDir}${sep}`) &&
+      existsSync(rootCandidate)
+    ) {
+      return readFile(rootCandidate);
+    }
+
+    throw new Error(`OG background image not found: "${key}"`);
+  })();
+
+  cachedBgBuffers.set(key, promise);
+  return promise;
+}
+
 async function renderSvgToPng(
-  element: Parameters<typeof satori>[0]
+  element: Parameters<typeof satori>[0],
+  backgroundOptions?: {
+    src?: string;
+    opacity?: number;
+    baseColor?: { r: number; g: number; b: number };
+  }
 ): Promise<Buffer> {
   const fonts = await loadOgFonts();
   const svg = await satori(element, {
@@ -79,7 +152,51 @@ async function renderSvgToPng(
     fonts,
   });
 
-  return sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
+  if (!backgroundOptions?.src) {
+    return sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
+  }
+
+  const rawBg = await loadBackgroundImage(backgroundOptions.src);
+  const opacity = Math.max(
+    0,
+    Math.min(1, backgroundOptions.opacity ?? DEFAULT_BG_OPACITY)
+  );
+  const { data, info } = await sharp(rawBg)
+    .rotate()
+    .resize(OG_WIDTH, OG_HEIGHT, { fit: "cover", position: "attention" })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  for (let i = 3; i < data.length; i += 4) {
+    data[i] = Math.round(data[i] * opacity);
+  }
+
+  const base = backgroundOptions.baseColor ?? { r: 21, g: 26, b: 38 };
+
+  return sharp({
+    create: {
+      width: OG_WIDTH,
+      height: OG_HEIGHT,
+      channels: 4,
+      background: { ...base, alpha: 1 },
+    },
+  })
+    .composite([
+      {
+        input: data,
+        raw: {
+          width: info.width,
+          height: info.height,
+          channels: 4,
+        },
+      },
+      {
+        input: Buffer.from(svg),
+      },
+    ])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
 }
 
 export type OgCardStyle = "default" | "release";
@@ -100,6 +217,8 @@ export interface PostOgOptions {
   siteTitle: string;
   hostname: string;
   ogStyle?: OgCardStyle;
+  ogBackground?: string;
+  ogBackgroundOpacity?: number;
   release?: ReleaseOgMeta;
 }
 
@@ -154,8 +273,9 @@ function renderReleaseOgElement(
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        background:
-          "linear-gradient(135deg, #0d191b 0%, #112228 55%, #121c2a 100%)",
+        background: options.ogBackground
+          ? "linear-gradient(135deg, rgba(13, 25, 27, 0.55) 0%, rgba(17, 34, 40, 0.3) 55%, rgba(18, 28, 42, 0.55) 100%)"
+          : "linear-gradient(135deg, #0d191b 0%, #112228 55%, #121c2a 100%)",
         color: "#e6f4f1",
         fontFamily: "Noto Sans",
         position: "relative",
@@ -546,7 +666,11 @@ export async function renderPostOgImage(
   options: PostOgOptions
 ): Promise<Buffer> {
   if (resolveOgCardStyle(options) === "release") {
-    return renderSvgToPng(renderReleaseOgElement(options));
+    return renderSvgToPng(renderReleaseOgElement(options), {
+      src: options.ogBackground,
+      opacity: options.ogBackgroundOpacity,
+      baseColor: { r: 13, g: 25, b: 27 },
+    });
   }
   const title = truncateText(options.title, 110);
   const description = options.description
@@ -555,234 +679,244 @@ export async function renderPostOgImage(
   const titleSize = getPostTitleFontSize(title);
   const visibleTags = (options.tags ?? []).slice(0, 3);
   const formattedDate = formatDate(options.pubDatetime);
+  const hasBg = Boolean(options.ogBackground);
 
-  return renderSvgToPng({
-    key: null,
-    type: "div",
-    props: {
-      style: {
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        background:
-          "linear-gradient(135deg, #151a26 0%, #212737 60%, #1a2130 100%)",
-        color: "#eaedf3",
-        fontFamily: "Noto Sans",
-        position: "relative",
-      },
-      children: [
-        // Top accent bar
-        {
-          type: "div",
-          props: {
-            style: {
-              width: "100%",
-              height: "8px",
-              background: "linear-gradient(90deg, #33e066 0%, #6ef094 100%)",
-              display: "flex",
+  return renderSvgToPng(
+    {
+      key: null,
+      type: "div",
+      props: {
+        style: {
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          background: hasBg
+            ? "linear-gradient(135deg, rgba(15, 20, 30, 0.55) 0%, rgba(21, 26, 38, 0.28) 55%, rgba(15, 20, 30, 0.58) 100%)"
+            : "linear-gradient(135deg, #151a26 0%, #212737 60%, #1a2130 100%)",
+          color: "#eaedf3",
+          fontFamily: "Noto Sans",
+          position: "relative",
+        },
+        children: [
+          // Top accent bar
+          {
+            type: "div",
+            props: {
+              style: {
+                width: "100%",
+                height: "8px",
+                background: "linear-gradient(90deg, #33e066 0%, #6ef094 100%)",
+                display: "flex",
+              },
             },
           },
-        },
-        // Main card container
-        {
-          type: "div",
-          props: {
-            style: {
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              flex: 1,
-              padding: "48px 64px 44px",
-            },
-            children: [
-              // Top header: brand + date
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "12px",
-                          fontFamily: "Noto Sans Mono",
-                          fontSize: 28,
-                          fontWeight: 700,
-                        },
-                        children: [
-                          {
-                            type: "span",
-                            props: {
-                              style: { color: "#33e066" },
-                              children: ">_",
-                            },
-                          },
-                          {
-                            type: "span",
-                            props: {
-                              style: { color: "#f3f5f9" },
-                              children: options.siteTitle,
-                            },
-                          },
-                        ],
-                      },
+          // Main card container
+          {
+            type: "div",
+            props: {
+              style: {
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                flex: 1,
+                padding: "48px 64px 44px",
+              },
+              children: [
+                // Top header: brand + date
+                {
+                  type: "div",
+                  props: {
+                    style: {
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      width: "100%",
                     },
-                    ...(formattedDate
-                      ? [
-                          {
+                    children: [
+                      {
+                        type: "div",
+                        props: {
+                          style: {
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "12px",
+                            fontFamily: "Noto Sans Mono",
+                            fontSize: 28,
+                            fontWeight: 700,
+                          },
+                          children: [
+                            {
+                              type: "span",
+                              props: {
+                                style: { color: "#33e066" },
+                                children: ">_",
+                              },
+                            },
+                            {
+                              type: "span",
+                              props: {
+                                style: { color: "#f3f5f9" },
+                                children: options.siteTitle,
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      ...(formattedDate
+                        ? [
+                            {
+                              type: "span",
+                              props: {
+                                style: {
+                                  fontFamily: "Noto Sans Mono",
+                                  fontSize: 22,
+                                  color: "#94a3b8",
+                                },
+                                children: formattedDate,
+                              },
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                },
+
+                // Middle: Title + Description
+                {
+                  type: "div",
+                  props: {
+                    style: {
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "22px",
+                      marginTop: "16px",
+                      marginBottom: "16px",
+                    },
+                    children: [
+                      {
+                        type: "div",
+                        props: {
+                          style: {
+                            fontSize: titleSize,
+                            fontWeight: 700,
+                            lineHeight: 1.18,
+                            color: "#f8fafc",
+                            letterSpacing: "-0.015em",
+                          },
+                          children: title,
+                        },
+                      },
+                      ...(description
+                        ? [
+                            {
+                              type: "div",
+                              props: {
+                                style: {
+                                  fontSize: 26,
+                                  fontWeight: 400,
+                                  lineHeight: 1.42,
+                                  color: hasBg ? "#d8e0ed" : "#a8b3c7",
+                                },
+                                children: description,
+                              },
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                },
+
+                // Bottom bar: Tags + Author/Domain
+                {
+                  type: "div",
+                  props: {
+                    style: {
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      width: "100%",
+                      paddingTop: "24px",
+                      borderTop: "2px solid #343f60",
+                    },
+                    children: [
+                      {
+                        type: "div",
+                        props: {
+                          style: {
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "12px",
+                          },
+                          children: visibleTags.map(tag => ({
                             type: "span",
                             props: {
                               style: {
                                 fontFamily: "Noto Sans Mono",
-                                fontSize: 22,
-                                color: "#94a3b8",
+                                fontSize: 20,
+                                color: "#86efac",
+                                background: hasBg
+                                  ? "rgba(15, 25, 24, 0.7)"
+                                  : "rgba(51, 224, 102, 0.14)",
+                                border: "1px solid rgba(51, 224, 102, 0.45)",
+                                borderRadius: "6px",
+                                padding: "6px 14px",
                               },
-                              children: formattedDate,
+                              children: `#${tag}`,
                             },
-                          },
-                        ]
-                      : []),
-                  ],
-                },
-              },
-
-              // Middle: Title + Description
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "22px",
-                    marginTop: "16px",
-                    marginBottom: "16px",
-                  },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          fontSize: titleSize,
-                          fontWeight: 700,
-                          lineHeight: 1.18,
-                          color: "#f8fafc",
-                          letterSpacing: "-0.015em",
+                          })),
                         },
-                        children: title,
                       },
-                    },
-                    ...(description
-                      ? [
-                          {
-                            type: "div",
-                            props: {
-                              style: {
-                                fontSize: 26,
-                                fontWeight: 400,
-                                lineHeight: 1.42,
-                                color: "#a8b3c7",
+                      {
+                        type: "div",
+                        props: {
+                          style: {
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "10px",
+                            fontFamily: "Noto Sans Mono",
+                            fontSize: 22,
+                            color: "#cbd5e1",
+                          },
+                          children: [
+                            {
+                              type: "span",
+                              props: {
+                                style: { fontWeight: 700, color: "#f8fafc" },
+                                children: options.author,
                               },
-                              children: description,
                             },
-                          },
-                        ]
-                      : []),
-                  ],
-                },
-              },
-
-              // Bottom bar: Tags + Author/Domain
-              {
-                type: "div",
-                props: {
-                  style: {
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    width: "100%",
-                    paddingTop: "24px",
-                    borderTop: "2px solid #343f60",
+                            {
+                              type: "span",
+                              props: {
+                                style: { color: "#64748b" },
+                                children: "·",
+                              },
+                            },
+                            {
+                              type: "span",
+                              props: {
+                                style: { color: "#33e066", fontWeight: 700 },
+                                children: options.hostname,
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
                   },
-                  children: [
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "12px",
-                        },
-                        children: visibleTags.map(tag => ({
-                          type: "span",
-                          props: {
-                            style: {
-                              fontFamily: "Noto Sans Mono",
-                              fontSize: 20,
-                              color: "#86efac",
-                              background: "rgba(51, 224, 102, 0.14)",
-                              border: "1px solid rgba(51, 224, 102, 0.45)",
-                              borderRadius: "6px",
-                              padding: "6px 14px",
-                            },
-                            children: `#${tag}`,
-                          },
-                        })),
-                      },
-                    },
-                    {
-                      type: "div",
-                      props: {
-                        style: {
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "10px",
-                          fontFamily: "Noto Sans Mono",
-                          fontSize: 22,
-                          color: "#cbd5e1",
-                        },
-                        children: [
-                          {
-                            type: "span",
-                            props: {
-                              style: { fontWeight: 700, color: "#f8fafc" },
-                              children: options.author,
-                            },
-                          },
-                          {
-                            type: "span",
-                            props: {
-                              style: { color: "#64748b" },
-                              children: "·",
-                            },
-                          },
-                          {
-                            type: "span",
-                            props: {
-                              style: { color: "#33e066", fontWeight: 700 },
-                              children: options.hostname,
-                            },
-                          },
-                        ],
-                      },
-                    },
-                  ],
                 },
-              },
-            ],
+              ],
+            },
           },
-        },
-      ],
+        ],
+      },
     },
-  });
+    {
+      src: options.ogBackground,
+      opacity: options.ogBackgroundOpacity,
+    }
+  );
 }
 
 export interface SiteOgOptions {

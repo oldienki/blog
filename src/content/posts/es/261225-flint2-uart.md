@@ -6,6 +6,7 @@ tags:
   - embedded
   - electrónica
 irony: true
+ogBackground: media:UART_SOLDERING
 description: "Cómo añadir UART a un router y hacerlo con estilo"
 ---
 

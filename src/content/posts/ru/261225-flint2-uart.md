@@ -6,6 +6,7 @@ tags:
   - Embedded
   - Electronics
 irony: true
+ogBackground: media:UART_SOLDERING
 description: "Как приделать UART к роутеру и сделать это красиво"
 ---
 

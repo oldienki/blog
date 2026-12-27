@@ -13,6 +13,12 @@ const mediaRefSchema = z
     v => resolveMediaRef(v, { baseUrl: config.site.mediaBaseUrl }).url
   );
 
+const ogBackgroundSchema = z.string().refine(v => {
+  if (!isMediaRef(v)) return true;
+  resolveMediaRef(v, { baseUrl: config.site.mediaBaseUrl });
+  return true;
+});
+
 const releaseMetaSchema = z.object({
   name: z.string().optional(),
   version: z.string().optional(),
@@ -33,6 +39,8 @@ const posts = defineCollection({
       tags: z.array(z.string()).default(["others"]),
       ogImage: mediaRefSchema.or(image()).or(z.string()).optional(),
       ogStyle: z.enum(["default", "release"]).optional(),
+      ogBackground: ogBackgroundSchema.optional(),
+      ogBackgroundOpacity: z.number().min(0).max(1).optional(),
       release: releaseMetaSchema.optional(),
       description: z.string(),
       canonicalURL: z.string().optional(),

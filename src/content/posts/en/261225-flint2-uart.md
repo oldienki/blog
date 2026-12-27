@@ -6,6 +6,7 @@ tags:
   - embedded
   - electronics
 irony: true
+ogBackground: media:UART_SOLDERING
 description: "How to attach UART to a router and make it look clean"
 ---
 
