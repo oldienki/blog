@@ -257,7 +257,7 @@ function renderReleaseOgElement(
                                 {
                                   type: "span",
                                   props: {
-                                    style: { color: "#ff6b01" },
+                                    style: { color: "#33e066" },
                                     children: ">_",
                                   },
                                 },
@@ -579,7 +579,7 @@ export async function renderPostOgImage(
             style: {
               width: "100%",
               height: "8px",
-              background: "linear-gradient(90deg, #ff6b01 0%, #fb923c 100%)",
+              background: "linear-gradient(90deg, #33e066 0%, #6ef094 100%)",
               display: "flex",
             },
           },
@@ -622,7 +622,7 @@ export async function renderPostOgImage(
                           {
                             type: "span",
                             props: {
-                              style: { color: "#ff6b01" },
+                              style: { color: "#33e066" },
                               children: ">_",
                             },
                           },
@@ -727,9 +727,9 @@ export async function renderPostOgImage(
                             style: {
                               fontFamily: "Noto Sans Mono",
                               fontSize: 20,
-                              color: "#ffb074",
-                              background: "rgba(255, 107, 1, 0.14)",
-                              border: "1px solid rgba(255, 107, 1, 0.45)",
+                              color: "#86efac",
+                              background: "rgba(51, 224, 102, 0.14)",
+                              border: "1px solid rgba(51, 224, 102, 0.45)",
                               borderRadius: "6px",
                               padding: "6px 14px",
                             },
@@ -767,7 +767,7 @@ export async function renderPostOgImage(
                           {
                             type: "span",
                             props: {
-                              style: { color: "#ff6b01", fontWeight: 700 },
+                              style: { color: "#33e066", fontWeight: 700 },
                               children: options.hostname,
                             },
                           },
@@ -817,7 +817,7 @@ export async function renderSiteOgImage(
             style: {
               width: "100%",
               height: "8px",
-              background: "linear-gradient(90deg, #ff6b01 0%, #fb923c 100%)",
+              background: "linear-gradient(90deg, #33e066 0%, #6ef094 100%)",
               display: "flex",
             },
           },
@@ -858,7 +858,7 @@ export async function renderSiteOgImage(
                           {
                             type: "span",
                             props: {
-                              style: { color: "#ff6b01" },
+                              style: { color: "#33e066" },
                               children: ">_",
                             },
                           },
@@ -927,7 +927,7 @@ export async function renderSiteOgImage(
                     {
                       type: "span",
                       props: {
-                        style: { color: "#ff6b01", fontWeight: 700 },
+                        style: { color: "#33e066", fontWeight: 700 },
                         children: options.hostname,
                       },
                     },
