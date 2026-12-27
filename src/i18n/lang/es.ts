@@ -2,12 +2,12 @@ import type { UIStrings } from "../types";
 
 export default {
   siteDescription:
-    "Sumergiéndose en el abismo de la ingeniería de sistemas de Abzu",
+    "Inmersión en el abismo de la ingeniería de sistemas de Abzu",
   nav: {
     home: "Inicio",
     posts: "Artículos",
-    tags: "Etiquetas",
-    about: "Acerca de",
+    tags: "Tags",
+    about: "Sobre el blog",
     archives: "Archivo",
     search: "Buscar",
   },
@@ -16,10 +16,10 @@ export default {
     updatedAt: "Actualizado",
     sharePostIntro: "Compartir este artículo:",
     sharePostOn: "Compartir en {{platform}}",
-    sharePostViaEmail: "Compartir por correo electrónico",
-    tagLabel: "Etiquetas",
+    sharePostViaEmail: "Compartir por email",
+    tagLabel: "Tags",
     backToTop: "Volver arriba",
-    tableOfContents: "Tabla de contenidos",
+    tableOfContents: "Índice",
     goBack: "Volver",
     editPage: "Editar página",
     previousPost: "Artículo anterior",
@@ -35,7 +35,7 @@ export default {
     heroIntro:
       "Notas sobre ingeniería de sistemas, detalles de bajo nivel y arquitectura.",
     heroRssLabel: "Feed RSS",
-    socialLinks: "Redes sociales",
+    socialLinks: "Enlaces",
     featured: "Destacados",
     recentPosts: "Artículos recientes",
     allPosts: "Todos los artículos",
@@ -45,11 +45,11 @@ export default {
     allRightsReserved: "Todos los derechos reservados.",
   },
   pages: {
-    tagTitle: "Etiqueta",
-    tagDesc: "Todos los artículos con la etiqueta",
+    tagTitle: "Tag",
+    tagDesc: "Todos los artículos con el tag",
 
-    tagsTitle: "Etiquetas",
-    tagsDesc: "Todas las etiquetas usadas en los artículos.",
+    tagsTitle: "Tags",
+    tagsDesc: "Todos los tags usados en los artículos.",
 
     postsTitle: "Artículos",
     postsDesc: "Todos los artículos publicados.",
@@ -58,11 +58,11 @@ export default {
     archivesDesc: "Todos los artículos archivados.",
 
     searchTitle: "Buscar",
-    searchDesc: "Buscar cualquier artículo...",
+    searchDesc: "Buscar en el blog...",
   },
   a11y: {
-    skipToContent: "Saltar al contenido",
-    skipTableOfContents: "Saltar tabla de contenidos",
+    skipToContent: "Ir al contenido",
+    skipTableOfContents: "Saltar índice",
     openMenu: "Abrir menú",
     closeMenu: "Cerrar menú",
     toggleTheme: "Cambiar tema",
