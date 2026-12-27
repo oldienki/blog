@@ -7,4 +7,15 @@ type Props = {
   title: string;
   description: string;
 };
+
+const CF_BEACON_TOKEN = "60f11abdf6b6450b9a883986573f3e6d";
 ---
+
+{import.meta.env.PROD && (
+  <script
+    is:inline
+    type="module"
+    src="https://static.cloudflareinsights.com/beacon.min.js"
+    data-cf-beacon={JSON.stringify({ token: CF_BEACON_TOKEN })}
+  />
+)}
