@@ -197,14 +197,28 @@ const SHADOW_TEMPLATE = `
   }
   :host(:fullscreen) {
     background: var(--background, #fdfdfd);
-    padding: 0.75rem 1rem 1rem;
+    width: 100vw;
+    height: 100dvh;
+    padding: 1rem;
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  .fs-shell {
+    width: 100%;
+  }
+  :host(:fullscreen) .fs-shell {
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
   }
   :host(:fullscreen) .player {
-    width: min(100%, calc((100vh - 110px) * 16 / 9));
+    width: min(100%, calc((100dvh - 110px) * 16 / 9));
+    margin: auto;
   }
   .player {
     border: 1px solid var(--border, #ece9e9);
@@ -415,6 +429,7 @@ const SHADOW_TEMPLATE = `
     display: none !important;
   }
 </style>
+<div class="fs-shell">
 <div class="player" tabindex="0">
   <div class="stage-wrap">
     <div class="stage" aria-live="polite"><slot></slot></div>
@@ -444,6 +459,7 @@ const SHADOW_TEMPLATE = `
   <div class="sub-drawer" aria-live="polite"></div>
   <div class="notes-drawer"></div>
   <audio preload="metadata"></audio>
+</div>
 </div>
 `;
 
