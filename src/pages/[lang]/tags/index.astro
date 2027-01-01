@@ -17,7 +17,7 @@ export function getStaticPaths() {
 const locale = (Astro.params.lang ??
   Astro.currentLocale ??
   config.site.lang) as Lang;
-const posts = await getCollection("posts", ({ data }) => !data.draft);
+const posts = await getCollection("posts");
 const tags = getUniqueTags(posts, locale);
 const t = useTranslations(locale);
 ---

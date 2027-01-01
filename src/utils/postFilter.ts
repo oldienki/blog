@@ -1,32 +1,26 @@
 import type { CollectionEntry } from "astro:content";
-import dayjs from "dayjs";
-import utc from "dayjs/plugin/utc";
-import timezone from "dayjs/plugin/timezone";
 import config from "@/config";
 import { resolveTimezone } from "./resolveTimezone";
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
+import { shouldShowPost } from "./postVisibility";
 
 /**
  * Determines whether a post is eligible to be listed/rendered.
  *
- * - Excludes drafts always
- * - In production, excludes posts whose `pubDatetime` falls on a later calendar
- *   day than the build date, both read in the site (or per-post) timezone
- * - In dev, always shows non-draft posts to make authoring easier
- *
- * Publishing is day-granular by design: a post becomes visible on its
- * `pubDatetime` day, not at a time of day. `Datetime.astro` uses the same
- * timezone, so the byline shows that day unless a later `modDatetime` is set.
+ * - In dev (`astro dev`), shows all posts including `draft: true` and
+ *   future-dated posts for convenient local authoring and previewing.
+ * - In production builds, excludes `draft: true` and posts whose `pubDatetime`
+ *   falls on a later calendar day than the build date in the post/site timezone.
  */
 export function postFilter({ data }: CollectionEntry<"posts">) {
-  if (data.draft) return false;
-  if (import.meta.env.DEV) return true;
-
-  const tz = resolveTimezone(data.timezone ?? config.site.timezone);
-  const publishDay = dayjs(data.pubDatetime).tz(tz).startOf("day");
-  const buildDay = dayjs().tz(tz).startOf("day");
-
-  return !publishDay.isAfter(buildDay);
+  return shouldShowPost(
+    {
+      draft: data.draft,
+      pubDatetime: data.pubDatetime,
+      timezone: resolveTimezone(data.timezone ?? config.site.timezone),
+    },
+    {
+      isDev: import.meta.env.DEV,
+      defaultTimezone: resolveTimezone(config.site.timezone),
+    }
+  );
 }

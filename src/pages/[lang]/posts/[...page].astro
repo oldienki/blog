@@ -13,7 +13,7 @@ import { SUPPORTED_LANGS, useTranslations } from "@/i18n";
 import config from "@/config";
 
 export const getStaticPaths = (async ({ paginate }) => {
-  const posts = await getCollection("posts", ({ data }) => !data.draft);
+  const posts = await getCollection("posts");
   return SUPPORTED_LANGS.flatMap(lang =>
     paginate(getSortedPosts(posts, lang), {
       params: { lang },

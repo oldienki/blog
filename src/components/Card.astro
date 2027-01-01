@@ -10,7 +10,7 @@ type Props = {
 
 const { variant: Heading = "h2", id, data, filePath } = Astro.props;
 
-const { title, description, ...props } = data;
+const { title, description, draft, ...props } = data;
 ---
 
 <li class="my-6">
@@ -22,7 +22,14 @@ const { title, description, ...props } = data;
       "focus-visible:no-underline focus-visible:underline-offset-0",
     ]}
   >
-    <Heading transition:name={toTransitionName(id)}>{title}</Heading>
+    <Heading transition:name={toTransitionName(id)}>
+      {title}
+      {draft && (
+        <span class="border-border bg-muted text-muted-foreground ms-2 rounded border px-1.5 py-0.5 align-middle text-xs font-semibold uppercase">
+          draft
+        </span>
+      )}
+    </Heading>
   </a>
   <Datetime {...props} />
   <p>{description}</p>
