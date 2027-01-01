@@ -6,6 +6,14 @@ default:
 upload *args:
     ./upload-media {{args}}
 
+# Import packed .slidecast.json or agentic slidecast bundles into slidecast/ and R2
+slidecasts *args:
+    ./upload-slidecast {{args}}
+
+# Verify Cloudflare R2 CORS headers on media.oldienki.xyz (see docs/r2-cors.json)
+check-r2-cors *args:
+    ./upload-slidecast --check-cors {{args}}
+
 # Translate Cyrillic Mermaid labels and render localized SVGs into diagram/*.toml
 diagrams *args:
     ./update-diagram {{args}}
