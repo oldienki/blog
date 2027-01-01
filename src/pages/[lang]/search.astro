@@ -86,8 +86,12 @@ const t = useTranslations(locale);
           params.set("q", term); // Update the `q` parameter in the URL
           history.replaceState(history.state, "", "?" + params.toString()); // Push the new URL without reloading
 
+          const mainContent =
+            document.querySelector<HTMLElement>("#main-content");
           const backUrl =
-            pageFindSearch?.dataset?.backurl ?? window.location.pathname;
+            mainContent?.dataset?.backurl ??
+            pageFindSearch?.dataset?.backurl ??
+            window.location.pathname;
           sessionStorage.setItem("backUrl", `${backUrl}?${params.toString()}`);
 
           return term;
@@ -109,6 +113,10 @@ const t = useTranslations(locale);
       function resetSearchParam(e: Event) {
         if ((e.target as HTMLInputElement)?.value.trim() === "") {
           history.replaceState(history.state, "", window.location.pathname);
+          const backUrl =
+            document.querySelector<HTMLElement>("#main-content")?.dataset
+              ?.backurl ?? window.location.pathname;
+          sessionStorage.setItem("backUrl", backUrl);
         }
       }
     });

@@ -108,12 +108,15 @@ const rssUrl = getAssetPath(`${lang}/rss.xml`);
 </Layout>
 
 <script>
-  document.addEventListener("astro:page-load", () => {
-    const indexLayout = (document.querySelector("#main-content") as HTMLElement)
-      ?.dataset;
+  function syncHomeBackUrl() {
+    const indexLayout =
+      document.querySelector<HTMLElement>("#main-content")?.dataset;
     const baseRoot = import.meta.env.BASE_URL.replace(/\/?$/, "/");
     if (indexLayout?.layout) {
       sessionStorage.setItem("backUrl", indexLayout.homePath ?? baseRoot);
     }
-  });
+  }
+
+  document.addEventListener("astro:page-load", syncHomeBackUrl);
+  syncHomeBackUrl();
 </script>
