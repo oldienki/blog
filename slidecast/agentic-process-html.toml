@@ -1,0 +1,30 @@
+schema_version = 1
+name = "agentic-process-html"
+default_lang = "en"
+slide_format = "html"
+aspect_ratio = "16:9"
+width = 960
+height = 540
+themes = ["light", "dark"]
+caption = true
+pack = "agentic-process-html.json"
+
+[title]
+en = "The Agentic Development Process"
+ru = "Процесс агентной разработки"
+es = "El proceso de desarrollo agéntico"
+
+[langs.en]
+mode = "deck"
+slide_count = 8
+has_subtitles = false
+
+[langs.ru]
+mode = "deck"
+slide_count = 8
+has_subtitles = false
+
+[langs.es]
+mode = "deck"
+slide_count = 8
+has_subtitles = false

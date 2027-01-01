@@ -15,6 +15,7 @@ export type SlidecastLocale = DiagramLocale;
 
 export type SlidecastCover =
   | { format: "svg"; light: string; dark: string }
+  | { format: "html"; light: string; dark: string }
   | { format: "webp"; lightUrl: string; darkUrl: string };
 
 export interface SlidecastEntry {
@@ -22,7 +23,7 @@ export interface SlidecastEntry {
   caption: boolean;
   defaultLang: string;
   resolvedLang: string;
-  slideFormat: "svg" | "webp";
+  slideFormat: "svg" | "webp" | "html";
   aspectRatio: string;
   width: number;
   height: number;
@@ -166,7 +167,9 @@ export function resolveSlidecastRef(
   }
 
   const slideFormat =
-    pack.slide_format === "svg" || pack.slide_format === "webp"
+    pack.slide_format === "svg" ||
+    pack.slide_format === "webp" ||
+    pack.slide_format === "html"
       ? pack.slide_format
       : null;
   if (!slideFormat) {
@@ -227,11 +230,13 @@ export function resolveSlidecastRef(
   const cover: SlidecastCover =
     slideFormat === "svg"
       ? { format: "svg", light: fallbackLight, dark: fallbackDark }
-      : {
-          format: "webp",
-          lightUrl: `${mediaBase}/${fallbackLight.replace(/^\/+/, "")}`,
-          darkUrl: `${mediaBase}/${fallbackDark.replace(/^\/+/, "")}`,
-        };
+      : slideFormat === "html"
+        ? { format: "html", light: fallbackLight, dark: fallbackDark }
+        : {
+            format: "webp",
+            lightUrl: `${mediaBase}/${fallbackLight.replace(/^\/+/, "")}`,
+            darkUrl: `${mediaBase}/${fallbackDark.replace(/^\/+/, "")}`,
+          };
 
   const titleTable =
     parsed.title &&

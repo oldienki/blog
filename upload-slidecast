@@ -242,6 +242,18 @@ def _validate_svg_text(svg_text: str, label: str) -> str:
     return svg_text
 
 
+def _validate_html_text(html_text: str, label: str) -> str:
+    if not isinstance(html_text, str) or not html_text.strip():
+        raise ValueError(f"{label}: expected non-empty HTML slide markup")
+    if "<script" in html_text.lower():
+        raise ValueError(f"{label}: forbidden <script> tag in HTML slide")
+    if EMBEDDED_RASTER_RE.search(html_text):
+        raise ValueError(
+            f"{label}: embedded raster data:image/ payload is forbidden in HTML slidecasts"
+        )
+    return html_text
+
+
 def _load_from_packed_json(
     pack_path: Path,
     *,
@@ -262,7 +274,7 @@ def _load_from_packed_json(
         )
 
     slide_format = str(raw.get("slide_format") or "").strip().lower()
-    if slide_format not in {"svg", "webp"}:
+    if slide_format not in {"svg", "webp", "html"}:
         raise ValueError(f"{pack_path}: unsupported slide_format={slide_format!r}")
 
     themes = raw.get("themes")
@@ -329,6 +341,10 @@ def _load_from_packed_json(
                     )
                 if slide_format == "svg":
                     out_slide[th] = _validate_svg_text(
+                        val, f"{pack_path.name} ({lang}/{slide['id']}/{th})"
+                    )
+                elif slide_format == "html":
+                    out_slide[th] = _validate_html_text(
                         val, f"{pack_path.name} ({lang}/{slide['id']}/{th})"
                     )
                 else:
@@ -439,7 +455,7 @@ def _load_from_bundle_dirs(
         name = validate_flat_name(candidate)
 
     base_format = str(manifests[0].get("slide_format") or "").strip().lower()
-    if base_format not in {"svg", "webp"}:
+    if base_format not in {"svg", "webp", "html"}:
         raise ValueError(f"{resolved_dirs[0].name}: unsupported slide_format={base_format!r}")
     base_themes_raw = manifests[0].get("themes")
     if not isinstance(base_themes_raw, list) or not base_themes_raw:
@@ -500,6 +516,11 @@ def _load_from_bundle_dirs(
                 )
                 if base_format == "svg":
                     out_slide[th] = _validate_svg_text(
+                        src_file.read_text(encoding="utf-8"),
+                        f"{bdir.name} ({slide['id']}/{th})",
+                    )
+                elif base_format == "html":
+                    out_slide[th] = _validate_html_text(
                         src_file.read_text(encoding="utf-8"),
                         f"{bdir.name} ({slide['id']}/{th})",
                     )

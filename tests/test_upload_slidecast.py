@@ -41,7 +41,7 @@ def make_raw_bundle(
     for idx, sid in enumerate(slide_ids, start=1):
         files = {}
         for th in ("light", "dark"):
-            ext = "svg" if slide_format == "svg" else "webp"
+            ext = "svg" if slide_format == "svg" else ("html" if slide_format == "html" else "webp")
             rel = f"slides/{th}/{idx:02d}.{ext}"
             fpath = bdir / rel
             fpath.parent.mkdir(parents=True, exist_ok=True)
@@ -50,6 +50,13 @@ def make_raw_bundle(
                     svg_body
                     if svg_body is not None
                     else f'<svg viewBox="0 0 960 540"><text>{lang}-{th}-{sid}</text></svg>',
+                    encoding="utf-8",
+                )
+            elif slide_format == "html":
+                fpath.write_text(
+                    svg_body
+                    if svg_body is not None
+                    else f'<section class="sc-slide sc-theme-{th}"><h2>{lang}-{th}-{sid}</h2></section>',
                     encoding="utf-8",
                 )
             else:
@@ -238,6 +245,20 @@ class TestUploadSlidecast(unittest.TestCase):
             self.assertEqual(len(res.skipped_objects), 1)
             self.assertEqual(len(res.uploaded_objects), 6)
 
+    def test_import_html_slidecast_bundle_writes_catalog_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            b_ru = make_raw_bundle(root / "h-ru", bundle_id="web-ru", lang="ru", slide_format="html")
+            b_en = make_raw_bundle(root / "h-en", bundle_id="web-en", lang="en", slide_format="html")
+            out_dir = root / "slidecast"
+            res = self.mod.import_slidecast([b_ru, b_en], slidecast_dir=out_dir, no_upload=True)
+            self.assertEqual(res.name, "web")
+            self.assertEqual(res.slide_format, "html")
+            toml_data = tomllib.loads((out_dir / "web.toml").read_text(encoding="utf-8"))
+            self.assertEqual(toml_data["slide_format"], "html")
+            json_data = json.loads((out_dir / "web.json").read_text(encoding="utf-8"))
+            self.assertIn("sc-slide", json_data["langs"]["ru"]["slides"][0]["light"])
+
     # --- Edge Cases ---
 
     def test_dry_run_writes_nothing_and_check_cors_parses_headers(self):
@@ -274,6 +295,16 @@ class TestUploadSlidecast(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "embedded raster"):
                 self.mod.import_slidecast([b_bad_svg], slidecast_dir=root / "sc", no_upload=True)
+
+            b_bad_html = make_raw_bundle(
+                root / "bad-html",
+                bundle_id="badhtml",
+                lang="en",
+                slide_format="html",
+                svg_body='<section class="sc-slide"><script>alert(1)</script></section>',
+            )
+            with self.assertRaisesRegex(ValueError, "forbidden <script>"):
+                self.mod.import_slidecast([b_bad_html], slidecast_dir=root / "sc", no_upload=True)
 
             b1 = make_raw_bundle(root / "m1", bundle_id="m-ru", lang="ru", slide_ids=["title", "a#1"])
             b2 = make_raw_bundle(root / "m2", bundle_id="m-en", lang="en", slide_ids=["title", "b#1"])

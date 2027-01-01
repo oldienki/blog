@@ -51,7 +51,7 @@ interface SlidecastPack {
   pack_format: string;
   id: string;
   default_lang: string;
-  slide_format: "svg" | "webp";
+  slide_format: "svg" | "webp" | "html";
   aspect_ratio: string;
   width: number;
   height: number;
@@ -151,6 +151,42 @@ function formatTime(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function sanitizeHtmlSlide(htmlMarkup: string): DocumentFragment {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(htmlMarkup, "text/html");
+  doc.body
+    .querySelectorAll("script, iframe, object, embed, foreignObject")
+    .forEach(el => el.remove());
+  doc.body.querySelectorAll("style").forEach(el => {
+    if (!el.closest("svg")) {
+      el.remove();
+    } else if (el.textContent) {
+      el.textContent = el.textContent
+        .replace(/@import[^;]*;?/gi, "")
+        .replace(/javascript:/gi, "");
+    }
+  });
+  for (const el of Array.from(doc.body.querySelectorAll("*"))) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = (attr.value || "").trim().toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+      } else if (
+        (name === "href" || name === "xlink:href" || name === "src") &&
+        (val.startsWith("javascript:") || val.startsWith("data:text/html"))
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+  const frag = document.createDocumentFragment();
+  for (const child of Array.from(doc.body.childNodes)) {
+    frag.appendChild(document.importNode(child, true));
+  }
+  return frag;
+}
+
 function sanitizeSvgNode(svgMarkup: string): Node | null {
   const parser = new DOMParser();
   const doc = parser.parseFromString(svgMarkup, "image/svg+xml");
@@ -230,12 +266,93 @@ const SHADOW_TEMPLATE = `
     position: relative;
     width: 100%;
     aspect-ratio: var(--sc-aspect-ratio, 16 / 9);
+    container-type: inline-size;
     background: var(--background, #fdfdfd);
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
   }
+  /* Native HTML + SVG slide styling using cqw units (native browser web fonts, zero scale blur) */
+  .sc-slide {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 4.2cqw 5cqw 3.2cqw;
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 1.85cqw;
+    line-height: 1.5;
+    overflow: hidden;
+    --sc-bg: #ffffff;
+    --sc-bg-subtle: #f5f7fb;
+    --sc-bg-code: #f3f5f9;
+    --sc-fg: #18202c;
+    --sc-fg-heading: #0f172a;
+    --sc-fg-muted: #556275;
+    --sc-accent: #1d5fd6;
+    --sc-accent-soft: #e8f0fe;
+    --sc-border: #d8e0ec;
+    --sc-ok-bg: #eaf7ef;
+    --sc-ok-brd: #1e8e4e;
+    --sc-warn-bg: #fff6e5;
+    --sc-warn-brd: #d97706;
+    --sc-err-bg: #fdecec;
+    --sc-err-brd: #dc2626;
+    background: var(--sc-bg);
+    color: var(--sc-fg);
+  }
+  .sc-slide.sc-theme-dark {
+    --sc-bg: #0f141e;
+    --sc-bg-subtle: #182030;
+    --sc-bg-code: #141b29;
+    --sc-fg: #e5ebf5;
+    --sc-fg-heading: #f8fafc;
+    --sc-fg-muted: #93a3bc;
+    --sc-accent: #58a6ff;
+    --sc-accent-soft: #17253a;
+    --sc-border: #2a364c;
+    --sc-ok-bg: #13281d;
+    --sc-ok-brd: #3fb950;
+    --sc-warn-bg: #2c2211;
+    --sc-warn-brd: #d29922;
+    --sc-err-bg: #2f1619;
+    --sc-err-brd: #f85149;
+  }
+  .sc-slide.sc-compact { font-size: 1.56cqw; line-height: 1.42; }
+  .sc-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .sc-slide.sc-lead .sc-body { justify-content: center; align-items: center; text-align: center; }
+  .sc-slide.sc-section .sc-body { justify-content: center; }
+  .sc-slide h1 { font-size: 3cqw; line-height: 1.2; font-weight: 700; color: var(--sc-fg-heading); margin: 0 0 1.4cqw; padding-bottom: 0.7cqw; border-bottom: 1.5px solid var(--sc-border); }
+  .sc-slide h1.sc-title-main { font-size: 4.1cqw; line-height: 1.15; margin: 0 0 1.4cqw; border-bottom: none; padding-bottom: 0; color: var(--sc-fg-heading); }
+  .sc-title-sub { font-size: 2.1cqw; color: var(--sc-fg-muted); margin: 0 0 2.4cqw; max-width: 88%; }
+  .sc-title-meta { font-size: 1.5cqw; color: var(--sc-fg-muted); margin: 0; }
+  .sc-badge-row { margin-bottom: 1.2cqw; }
+  .sc-badge { display: inline-block; padding: 0.35cqw 1.1cqw; border-radius: 999px; border: 1px solid var(--sc-accent); background: var(--sc-accent-soft); color: var(--sc-accent); font-size: 1.2cqw; font-weight: 600; line-height: 1.2; }
+  .sc-slide h2 { font-size: 2.2cqw; font-weight: 700; color: var(--sc-accent); margin: 0 0 0.9cqw; }
+  .sc-slide h3 { font-size: 1.8cqw; font-weight: 700; color: var(--sc-fg-heading); margin: 0 0 0.8cqw; }
+  .sc-slide p { margin: 0 0 0.9cqw; }
+  .sc-slide ul, .sc-slide ol { margin: 0 0 0.9cqw; padding-left: 2.1cqw; }
+  .sc-slide li { margin-bottom: 0.65cqw; }
+  .sc-slide code { font-family: var(--font-app, ui-monospace, monospace); font-size: 0.88em; background: var(--sc-bg-code); padding: 0.1em 0.35em; border-radius: 3px; color: var(--sc-fg); }
+  .sc-slide pre.sc-code { margin: 0 0 1cqw; padding: 1cqw 1.2cqw; border-radius: 6px; border: 1px solid var(--sc-border); background: var(--sc-bg-code); overflow: auto; }
+  .sc-slide pre.sc-code code { background: transparent; padding: 0; font-size: 1.28cqw; line-height: 1.45; white-space: pre; display: block; }
+  .sc-two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2.2cqw; align-items: start; }
+  .sc-two-cols.sc-wide-left { grid-template-columns: 3fr 2fr; }
+  .sc-two-cols.sc-wide-right { grid-template-columns: 2fr 3fr; }
+  .sc-col { min-width: 0; }
+  .sc-callout { border-left: 4px solid var(--sc-accent); background: var(--sc-accent-soft); padding: 1cqw 1.4cqw; border-radius: 0 6px 6px 0; margin-bottom: 1cqw; }
+  .sc-callout p:last-child { margin-bottom: 0; }
+  .sc-callout-ok { background: var(--sc-ok-bg); border-left-color: var(--sc-ok-brd); }
+  .sc-callout-warn { background: var(--sc-warn-bg); border-left-color: var(--sc-warn-brd); }
+  .sc-callout-err { background: var(--sc-err-bg); border-left-color: var(--sc-err-brd); }
+  .sc-diagram { display: flex; justify-content: center; align-items: center; margin: 0 0 1.2cqw; }
+  .sc-diagram svg { max-width: 100%; height: auto; max-height: 22cqw; display: block; }
+  .sc-table-wrap { margin: 0 0 1cqw; }
+  .sc-table { width: 100%; border-collapse: collapse; font-size: 1.38cqw; line-height: 1.35; }
+  .sc-table th, .sc-table td { border: 1px solid var(--sc-border); padding: 0.65cqw 0.9cqw; text-align: left; }
+  .sc-table th { background: var(--sc-bg-subtle); font-weight: 700; color: var(--sc-fg-heading); }
+  .sc-footer { margin-top: auto; padding-top: 0.6cqw; display: flex; justify-content: space-between; font-size: 1.1cqw; color: var(--sc-fg-muted); }
   .stage {
     width: 100%;
     height: 100%;
@@ -243,8 +360,8 @@ const SHADOW_TEMPLATE = `
     align-items: center;
     justify-content: center;
   }
-  .stage svg,
-  .stage img {
+  .stage > svg,
+  .stage > img {
     width: 100%;
     height: 100%;
     display: block;
@@ -1000,6 +1117,8 @@ export class SysNotesPlayer extends HTMLElement {
     if (this.pack.slide_format === "svg") {
       const node = sanitizeSvgNode(payload);
       if (node) this.stageEl.appendChild(node);
+    } else if (this.pack.slide_format === "html") {
+      this.stageEl.appendChild(sanitizeHtmlSlide(payload));
     } else {
       const img = document.createElement("img");
       img.src = this.mediaUrl(payload);

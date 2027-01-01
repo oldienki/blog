@@ -72,11 +72,11 @@ function buildSsrCoverNodes(
   alt: string,
   idSuffix: string
 ): HastNode[] {
-  if (entry.cover.format === "svg") {
-    const lightSvg = idSuffix
+  if (entry.cover.format === "svg" || entry.cover.format === "html") {
+    const lightMarkup = idSuffix
       ? suffixSvgIds(entry.cover.light, `${idSuffix}-l`)
       : suffixSvgIds(entry.cover.light, "-sc-l");
-    const darkSvg = idSuffix
+    const darkMarkup = idSuffix
       ? suffixSvgIds(entry.cover.dark, `${idSuffix}-d`)
       : suffixSvgIds(entry.cover.dark, "-sc-d");
 
@@ -90,13 +90,13 @@ function buildSsrCoverNodes(
             type: "element",
             tagName: "span",
             properties: { className: ["slidecast-cover-light"] },
-            children: parseSvgToHastNodes(lightSvg),
+            children: parseSvgToHastNodes(lightMarkup),
           },
           {
             type: "element",
             tagName: "span",
             properties: { className: ["slidecast-cover-dark"] },
-            children: parseSvgToHastNodes(darkSvg),
+            children: parseSvgToHastNodes(darkMarkup),
           },
         ],
       },

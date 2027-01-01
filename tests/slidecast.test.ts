@@ -151,6 +151,49 @@ const WEBP_PACK = JSON.stringify({
   },
 });
 
+const HTML_TOML = [
+  "schema_version = 1",
+  'name = "demo-html"',
+  'default_lang = "en"',
+  'slide_format = "html"',
+  'aspect_ratio = "16:9"',
+  "width = 960",
+  "height = 540",
+  'themes = ["light", "dark"]',
+  "caption = true",
+  'pack = "demo-html.json"',
+].join("\n");
+
+const HTML_PACK = JSON.stringify({
+  schema_version: 1,
+  pack_format: "slidecast-pack",
+  id: "demo-html",
+  default_lang: "en",
+  slide_format: "html",
+  aspect_ratio: "16:9",
+  width: 960,
+  height: 540,
+  themes: ["light", "dark"],
+  langs: {
+    en: {
+      mode: "deck",
+      title: "HTML Demo",
+      slides: [
+        {
+          id: "title",
+          index: 1,
+          heading: "HTML Demo",
+          chapter_index: 0,
+          notes: "",
+          light: '<section class="sc-slide sc-theme-light"><h1>HTML Light</h1></section>',
+          dark: '<section class="sc-slide sc-theme-dark"><h1>HTML Dark</h1></section>',
+        },
+      ],
+      chapters: [],
+    },
+  },
+});
+
 describe("slidecast resolver, rehypeSlidecast, and asset integration", () => {
   describe("Happy path", () => {
     it("resolves SVG slidecast and transforms standalone paragraph into <figure><sysnotes-player>", () => {
@@ -243,6 +286,49 @@ describe("slidecast resolver, rehypeSlidecast, and asset integration", () => {
       } finally {
         rmSync(dir, { recursive: true, force: true });
         rmSync(dist, { recursive: true, force: true });
+      }
+    });
+
+    it("resolves HTML slidecast and emits SSR cover fragments for light and dark themes", () => {
+      const dir = makeTempSlidecastDir({
+        "demo-html.toml": HTML_TOML,
+        "demo-html.json": HTML_PACK,
+      });
+      try {
+        const entry = resolveSlidecastRef("slidecast:demo-html", "en", {
+          slidecastDir: dir,
+        });
+        assert.equal(entry.slideFormat, "html");
+        assert.equal(entry.cover.format, "html");
+
+        const tree: HastNode = {
+          type: "root",
+          children: [
+            {
+              type: "element",
+              tagName: "p",
+              children: [
+                {
+                  type: "element",
+                  tagName: "img",
+                  properties: { src: "slidecast:demo-html", alt: "HTML Slidecast" },
+                  children: [],
+                },
+              ],
+            },
+          ],
+        };
+        rehypeSlidecast({ slidecastDir: dir })(tree, {
+          path: "/repo/src/content/posts/en/demo.md",
+        });
+
+        const players = findElements(tree, "sysnotes-player");
+        assert.equal(players.length, 1);
+        assert.equal(players[0].properties?.dataSrc, "/slidecast/demo-html.json");
+        const sections = findElements(tree, "section");
+        assert.equal(sections.length, 2);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   });

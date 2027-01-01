@@ -13,7 +13,13 @@ AI coding agents generate code quickly, yet unstructured sessions fail in predic
 
 To turn AI-assisted coding into a repeatable engineering workflow, I built the `agentic/` framework. Below is an interactive pure-vector walkthrough of the lifecycle (switch between English, Russian, and Spanish, and toggle light/dark site themes seamlessly).
 
-![The Agentic Development Process: lifecycle, verification gates, and trade-offs](slidecast:agentic-process)
+### Variant A: Typst SVG (outlined vector paths, ~3.4 MB / ~953 KB gzip)
+
+![The Agentic Development Process — Typst SVG (outlined paths)](slidecast:agentic-process)
+
+### Variant B: HTML + inline SVG (native web fonts + CSS `cqw`, ~172 KB / ~25 KB gzip)
+
+![The Agentic Development Process — HTML + inline SVG (native web fonts)](slidecast:agentic-process-html)
 
 ## Three Core Pillars
 
