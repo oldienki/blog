@@ -143,7 +143,7 @@ title = "Постановка задачи"
 
 Each slice maps to one concrete proposal under [PROPOSAL.md](../../agentic/PROPOSAL.md) (with Slice 1 living in the `agentic` repository and Slices 2–4 in SysNotes).
 
-1. **Agentic Slidecast Export, Dual Themes, and Vector Engine** *(planned)*:
+1. **Agentic Slidecast Export, Dual Themes, and Vector Engine** *(implemented in `agentic`: `9b6978f`, `aed3c88`, `312a45c`, `62b0063`, `3013d3d`, `519ace6`, `d051d28`, `5cbef83`, `6451ce8`, `2f08c29`)*:
    - Define the portable Slidecast Bundle schema (slides, dual `light`/`dark` themes, chapters, speaker notes, optional audio, per-language timelines, `.vtt`).
    - Add a second vector-capable presentation engine (pure SVG output) alongside Marp in `agentic/tools/presentation/` and enforce dual-theme (`light` + `dark`) output across engines.
    - Add `slidecast` export format to `presentation.py` (silent bundle) and `deepdive.py` (narrated bundle with AAC audio, per-language timelines, and `.vtt`).
