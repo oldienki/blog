@@ -159,7 +159,7 @@ has_subtitles = true
   }
 }
 ```
-For `slide_format = "webp"`, `slides[i].light` and `slides[i].dark` hold the R2 object keys (`"<sha256>.webp"`), resolved at runtime against `data-media-base`. For `slide_format = "svg"`, they hold optimized pure-vector `<svg>...</svg>` strings.
+For `slide_format = "webp"`, `slides[i].light` and `slides[i].dark` in `blog`'s runtime `slidecast/<name>.json` hold the R2 object keys (`"<sha256>.webp"`), resolved at runtime against `data-media-base`. For `slide_format = "svg"`, they hold optimized pure-vector `<svg>...</svg>` strings. When importing an external `agentic` `slidecast-pack` v1 file (`<name>.slidecast.json`), `upload-slidecast` maps input relative paths (`audio.file` and WebP slide paths) to uploaded SHA-256 R2 object keys (`audio.object` and `"<sha256>.webp"`).
 
 ### Concurrency and State Changes
 
@@ -220,13 +220,13 @@ Execute this proposal under [WORKFLOW.md](../../agentic/WORKFLOW.md) using the *
    - **Files to touch:** `upload-slidecast` (new, executable), `Justfile` (modify), `tests/test_upload_slidecast.py` (new).
    - **Approach:** Implement stdlib-only Python 3.11+ CLI reusing `sha256_file`, `remote_exists`, and `rclone copyto` conventions from `upload-media`. Parse either `slidecast-pack` v1 JSON or raw `agentic` `slidecast.json` v1 bundle directories (`--name`, `--default-lang`, `--caption`, `--dry-run`, `--check-cors`). Validate flat names, reject embedded raster `data:image/(?!svg\+xml\b)` in SVG, verify slide-ID parity across languages, upload `.m4a` and `.webp` to `r2:blog-media` with bounded subprocess timeouts, and atomically write `slidecast/<name>.toml` and `slidecast/<name>.json`. Warn if packed JSON exceeds 3 MB raw.
    - **Tips and hints:** Keep pure validation/merging functions separate from CLI `main()` so `tests/test_upload_slidecast.py` tests every edge case with mocked `rclone` and no network access. Use `PYTHONDONTWRITEBYTECODE=1`.
-   - **References:** `upload-media:1-140`, `agentic/tools/presentation/engines/typst/runner.py:1557-1579`, `agentic/tools/deepdive/common.py:1123-1157`.
+   - **References:** `upload-media:1-140`, `agentic/tools/presentation/slidecast_pack.py`, `agentic/tools/presentation/engines/typst/runner.py:1557-1579`, `agentic/tools/deepdive/common.py:1123-1157`.
 
 3. **Task 3: Build-Time Resolver, `rehypeSlidecast`, and Astro Static Asset Integration**
    - **Goal:** Resolve `![Caption](slidecast:<name>)` in Markdown/MDX, emit SSR cover slide 1, serve/copy `slidecast/*.json` in dev and build, and exclude player from the article lightbox.
    - **Files to touch:** `src/utils/slidecast.ts` (new), `src/utils/rehypeSlidecast.ts` (new), `src/utils/slidecastIntegration.ts` (new), `astro.config.ts` (modify), `src/styles/typography.css` (modify), `src/pages/[lang]/posts/[...slug]/index.astro` (modify), `tests/slidecast.test.ts` (new).
-   - **Approach:** Mirror `src/utils/diagram.ts` and `src/utils/rehypeDiagram.ts` for flat-name validation, path-containment checks, locale inference (`inferLocaleFromPath`), and standalone-paragraph replacement. Fall back to `default_lang` if the post locale is absent in `[langs]`. Render slide 1 (`light` + `dark`) inside `<sysnotes-player>` as SSR cover markup styled by `.slidecast-wrapper` in `typography.css` (with `suffixSvgIds` applied when inline SVG cover is embedded so multiple players never collide in light DOM). Register `slidecastIntegration()` in `astro.config.ts` to serve `/slidecast/*.json` via Vite middleware in `astro:server:setup` and copy `slidecast/*.json` to `dist/slidecast/` in `astro:build:done`. Update `initLightbox()` in `index.astro` to skip any `img` matching `image.closest("a, sysnotes-player")`.
-   - **Tips and hints:** Respect ESLint's `"no-console": "error"` (`eslint.config.js:20`) in all `.ts`/`.astro` files. Use `getAssetPath` / leading-slash URLs consistently with `astro.config.ts`.
+   - **Approach:** Mirror `src/utils/diagram.ts` and `src/utils/rehypeDiagram.ts` for flat-name validation, path-containment checks, locale inference (`inferLocaleFromPath`), and standalone-paragraph replacement. Fall back to `default_lang` if the post locale is absent in `[langs]`. Render slide 1 (`light` + `dark`) inside `<sysnotes-player>` as SSR cover markup styled by `.slidecast-wrapper` in `typography.css` (with `suffixSvgIds` applied when inline SVG cover is embedded so multiple players never collide in light DOM). Register `slidecastIntegration()` in `astro.config.ts` to serve `/slidecast/<name>.json` via Vite middleware in `astro:server:setup` (enforcing `FLAT_NAME_RE` and path containment) and copy `slidecast/*.json` into `fileURLToPath(dir)` (`dist/slidecast/`) in `astro:build:done`. Update `initLightbox()` in `index.astro` to skip any `img` matching `image.closest("a, sysnotes-player")`.
+   - **Tips and hints:** Respect ESLint's `"no-console": "error"` (`eslint.config.js:20`) in all `.ts`/`.astro` files. Do not import `src/utils/withBase.ts` inside `rehypeSlidecast.ts` because `withBase.ts` reads `import.meta.env.BASE_URL` at module load and crashes direct `node --test` runs; accept an optional `basePath` option (default `"/"`) in `rehypeSlidecast` instead.
    - **References:** `src/utils/diagram.ts:1-225`, `src/utils/rehypeDiagram.ts:1-178`, `src/utils/autoPubDatetime.ts:90-123`, `src/pages/[lang]/posts/[...slug]/index.astro:298-330,640-650`.
 
 4. **Task 4: WebVTT Parser and Lazy `<sysnotes-player>` Web Component**
@@ -293,4 +293,14 @@ Execute this proposal under [WORKFLOW.md](../../agentic/WORKFLOW.md) using the *
 
 ## 9. Open Questions
 
-- **Companion `agentic` packer and standalone viewer (`non-blocking`):** The `pack` CLI (`presentation.py pack` / `deepdive.py pack`) and standalone single-page HTML previewer (for inspecting all languages and themes in blog and presentation layouts outside `blog`) will be specified in a companion proposal in the `agentic` repository against the `slidecast-pack` v1 schema defined in Section 4. `upload-slidecast` already supports raw `agentic` bundle directories as an input path so Slice 2 can be developed and tested immediately in either order.
+None. The companion `agentic` packer (`presentation.py pack` / `deepdive.py pack`) and standalone single-page HTML previewer implementing `slidecast-pack` v1 are already implemented in `agentic` (`a417a5f`).
+
+## Validation Record
+
+- **Validated:** 2027-01-01 @ `b2dc90b` (body `sha256:2b6ca3a7a75e`)
+- **Findings:** 0 critical, 4 warning, 0 note — all resolved in place
+  - `warning` (#1): Section 4 did not explicitly distinguish `agentic` input pack relative paths (`audio.file`, WebP relative paths) from `blog` runtime `slidecast/<name>.json` R2 object keys (`audio.object`, `"<sha256>.webp"`); clarified the mapping in Section 4.
+  - `warning` (#2): Section 6 Task 3 suggested `getAssetPath` from `src/utils/withBase.ts`, which accesses `import.meta.env.BASE_URL` at module load and breaks direct `node --test` execution; updated Task 3 to accept an optional `basePath` option (default `"/"`) in `rehypeSlidecast`.
+  - `warning` (#3): Section 6 Task 3 hardcoded `dist/slidecast/` and omitted path-traversal guards in the Vite dev middleware; updated Task 3 to use `fileURLToPath(dir)` in `astro:build:done` and enforce `FLAT_NAME_RE` + path containment in `astro:server:setup`.
+  - `warning` (#4): Section 9 still listed the companion `agentic` packer as pending; updated to record completion at `a417a5f` in `agentic`.
+
