@@ -47,6 +47,13 @@ classDiagram
         +string renderer
         +DiagramSvgPayload payload
     }
+    class SlidecastEntry {
+        +string name
+        +string defaultLang
+        +string slideFormat
+        +string packFile
+        +SlidecastCover cover
+    }
     class TagMap {
         +string ruTag
         +string en
@@ -64,6 +71,8 @@ classDiagram
     Page --> MediaEntry : references via media:name
     Post --> DiagramEntry : references via diagram:name
     Page --> DiagramEntry : references via diagram:name
+    Post --> SlidecastEntry : references via slidecast:name
+    Page --> SlidecastEntry : references via slidecast:name
     Post --> TagMap : maps tags across locales
     SiteConfig --> MediaEntry : sets mediaBaseUrl
 ```
@@ -75,12 +84,14 @@ The codebase separates into 3 subsystems: Astro static site generation (`src/`),
 ```mermaid
 flowchart TD
     JUST[Justfile] --> UM[upload-media CLI]
+    JUST --> US[upload-slidecast CLI]
     JUST --> UD[update-diagram CLI]
     JUST --> TR[translate CLI]
     JUST --> DEV[pnpm dev]
 
     UM --> MSRC[media/src raw images]
     UM --> MTOML[media/*.toml catalog]
+    US --> SCTOML[slidecast/*.toml + *.json]
     UD --> RHELP[scripts/render-diagram.mjs]
     UD --> DTOML[diagram/*.toml catalog]
     TR --> CONTENT[src/content/posts & pages]
@@ -89,8 +100,10 @@ flowchart TD
     CFG[astro.config.ts] --> UNI[unified rehype pipeline]
     CFG --> SHIKI[Shiki highlighter]
     CFG --> AUTOPUB[autoPubDatetime integration]
+    CFG --> SCINT[slidecastIntegration]
     UNI --> RMEDIA[rehypeMedia]
     UNI --> RDIAG[rehypeDiagram]
+    UNI --> RSCAST[rehypeSlidecast]
     UNI --> RTABLE[rehypeTableWrapper]
     UNI --> RCALL[rehypeCallouts]
     UNI --> RTOC[rehypeInlineToc]
@@ -99,6 +112,9 @@ flowchart TD
     MEDIAUTIL --> MTOML
     RDIAG --> DIAGUTIL[src/utils/diagram.ts]
     DIAGUTIL --> DTOML
+    RSCAST --> SCUTIL[src/utils/slidecast.ts]
+    SCUTIL --> SCTOML
+    SCINT --> SCTOML
     CCONF[src/content.config.ts] --> MEDIAUTIL
     CCONF --> CONTENT
 
@@ -206,6 +222,9 @@ sequenceDiagram
 | Missing `media:<name>` TOML files fail the Astro build | Runtime (build) | `existsSync` throw in `src/utils/media.ts:52-56` | Enforced |
 | `diagram:<name>` rejects subdirectories and path traversal | Runtime (build) | Flat name regex and prefix check in `src/utils/diagram.ts` + `tests/diagram.test.ts` | Enforced |
 | Missing `diagram:<name>` TOML or SVG fails the Astro build | Runtime (build) | `resolveDiagramRef` throw in `src/utils/diagram.ts` + `tests/diagram.test.ts` | Enforced |
+| `slidecast:<name>` rejects subdirectories, traversal, and missing `.toml`/`.json` | Runtime (build) | `resolveSlidecastRef` in `src/utils/slidecast.ts` + `tests/slidecast.test.ts` | Enforced |
+| `upload-slidecast` rejects embedded raster `data:image/` payloads in SVG decks | CLI / Import | `EMBEDDED_RASTER_RE` check in `upload-slidecast` + `tests/test_upload_slidecast.py` | Enforced |
+| Ordinary posts without `slidecast:` download zero player JavaScript | Runtime (client) | Dynamic `import("@/scripts/sysnotes-player")` gated on `document.querySelector("sysnotes-player")` in `src/layouts/Layout.astro` | Enforced |
 | Inline diagram SVGs never collide on `id` attributes | Build / CLI | Prefixing in `scripts/render-diagram.mjs` + occurrence suffixing in `src/utils/rehypeDiagram.ts` | Enforced |
 | Frontmatter schemas validate all posts and pages | Compile-time (build) | Zod schema in `src/content.config.ts:22-58` | Enforced |
 | CI build requires zero external credentials or browser binaries | Infrastructure | `.github/workflows/ci.yml` and `.github/workflows/deploy.yml` | Enforced |

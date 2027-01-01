@@ -143,16 +143,15 @@ title = "Постановка задачи"
 
 Each slice maps to one concrete proposal under [PROPOSAL.md](../../agentic/PROPOSAL.md) (with Slice 1 living in the `agentic` repository and Slices 2–4 in SysNotes).
 
-1. **Agentic Slidecast Export, Dual Themes, and Vector Engine** *(implemented in `agentic`: `9b6978f`, `aed3c88`, `312a45c`, `62b0063`, `3013d3d`, `519ace6`, `d051d28`, `5cbef83`, `6451ce8`, `2f08c29`)*:
-   - Define the portable Slidecast Bundle schema (slides, dual `light`/`dark` themes, chapters, speaker notes, optional audio, per-language timelines, `.vtt`).
-   - Add a second vector-capable presentation engine (pure SVG output) alongside Marp in `agentic/tools/presentation/` and enforce dual-theme (`light` + `dark`) output across engines.
-   - Add `slidecast` export format to `presentation.py` (silent bundle) and `deepdive.py` (narrated bundle with AAC audio, per-language timelines, and `.vtt`).
+1. **Agentic Slidecast Export, Dual Themes, Vector Engine, and Packer** *(implemented in `agentic`: `9b6978f`, `aed3c88`, `312a45c`, `62b0063`, `3013d3d`, `519ace6`, `d051d28`, `5cbef83`, `6451ce8`, `2f08c29`, `3764325`, `28e67d0`, `e61d3d5`, `1948d8e`, `fd53ed2`, `c27aa93`, `b775c47`, `2249bbd`)*:
+   - Define the portable Slidecast Bundle and single-file `slidecast-pack` v1 schemas (slides, dual `light`/`dark` themes, chapters, speaker notes, optional audio, per-language timelines, `.vtt`).
+   - Add Typst pure-vector SVG engine alongside Marp in `agentic/tools/presentation/` and enforce dual-theme (`light` + `dark`) output across engines.
+   - Add `slidecast` export and `pack` + standalone single-page HTML previewer to `presentation.py` and `deepdive.py`.
    - Document and validate the 3-language (`ru`/`en`/`es`) shared-blueprint localization workflow (`Article -> Presentation -> DeepDive`).
-2. **R2 CORS, Shared Player Core, and Slidecast Pipeline** *(planned)*:
-   - Configure CORS on the Cloudflare R2 `blog-media` bucket for `blog.oldienki.xyz` and `localhost:4321`.
-   - Implement `slidecast/<name>.toml`, `upload-slidecast` CLI (bundle validation, R2 upload, Git catalog generation), and `rehypeSlidecast` (SSR cover slide + asset copy to `dist/`).
-   - Build `<sysnotes-player>` Web Component supporting both silent Deck mode and narrated DeepDive mode (theme-matched slides, slide-aligned language switching, below-slide subtitles, chapters, speed, keyboard shortcuts, `Media Session API`, View Transitions teardown).
-   - Delivers an end-to-end usable feature testable in real posts for both silent decks and narrated deep dives.
+2. **R2 CORS, Shared Player Core, and Slidecast Pipeline** *(implemented: `94b3f14`, `b6b19aa`, `3129cb4`, `5ff6a86`)*:
+   - Add Cloudflare R2 CORS template (`docs/r2-cors.json`) and preflight verifier (`just check-r2-cors` / `./upload-slidecast --check-cors`).
+   - Implement `upload-slidecast` CLI (imports single packed `.slidecast.json` or 1–3 raw `agentic` bundles into `slidecast/<name>.toml` + `slidecast/<name>.json` with SHA-256 R2 uploads), `slidecastIntegration` (dev middleware + `dist/slidecast/` copy), `rehypeSlidecast` (SSR cover slide + `default_lang` fallback), and lightbox exclusion.
+   - Build lazy zero-dependency `<sysnotes-player>` Shadow DOM Web Component supporting silent Deck and narrated DeepDive modes (theme-matched inline SVG / R2 WebP slides, slide-ID-aligned language switching, default-off subtitles auto-enabled on locale mismatch with blog dropdown drawer and fullscreen multi-line overlay, chapters, speed, keyboard shortcuts, `Media Session API`, View Transitions teardown).
 3. **Video Pipeline (`video:` HLS CMAF and Short Clips)** *(planned)*:
    - Implement `video/<name>.toml`, `upload-video` CLI (`ffmpeg` presets for `screencast` and `camera` producing HLS CMAF single-file AV1 + H.264 + AAC tracks + poster, plus progressive `.mp4` for short silent clips).
    - Implement `rehypeVideo` and lazy `hls.js` integration inside `<sysnotes-player>`.
