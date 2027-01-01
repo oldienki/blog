@@ -76,4 +76,17 @@ export default {
     message: "Page Not Found",
     goHome: "Go back home",
   },
+  player: {
+    play: "Play",
+    pause: "Pause",
+    prevSlide: "Previous slide",
+    nextSlide: "Next slide",
+    chapters: "Jump to chapter",
+    speed: "Playback speed",
+    subtitles: "Toggle subtitles",
+    notes: "Notes",
+    fullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    language: "Slidecast language",
+  },
 } satisfies UIStrings;

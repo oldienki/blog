@@ -1,0 +1,1110 @@
+import {
+  findActiveCue,
+  mapTimelinePosition,
+  parseVtt,
+  shouldAutoEnableSubtitles,
+  type TimelineCue,
+  type VttCue,
+} from "./vtt";
+
+interface PackSlide {
+  id: string;
+  index: number;
+  heading: string;
+  chapter_index: number;
+  notes: string;
+  light?: string;
+  dark?: string;
+  [key: string]: unknown;
+}
+
+interface PackChapter {
+  index: number;
+  id: string;
+  title: string;
+  slide_id: string;
+  start_ms?: number;
+  end_ms?: number;
+}
+
+interface PackAudio {
+  object: string;
+  codec: string;
+  sample_rate: number;
+  channels: number;
+  duration_ms: number;
+}
+
+interface PackLangData {
+  mode: "deck" | "deepdive";
+  title: string;
+  subtitle?: string;
+  slides: PackSlide[];
+  chapters?: PackChapter[];
+  audio?: PackAudio;
+  subtitles_vtt?: string;
+  timeline?: TimelineCue[];
+}
+
+interface SlidecastPack {
+  schema_version: number;
+  pack_format: string;
+  id: string;
+  default_lang: string;
+  slide_format: "svg" | "webp";
+  aspect_ratio: string;
+  width: number;
+  height: number;
+  themes: string[];
+  langs: Record<string, PackLangData>;
+}
+
+interface PlayerLabels {
+  play: string;
+  pause: string;
+  prevSlide: string;
+  nextSlide: string;
+  chapters: string;
+  speed: string;
+  subtitles: string;
+  notes: string;
+  fullscreen: string;
+  exitFullscreen: string;
+  language: string;
+  noActiveCue: string;
+  loadError: string;
+}
+
+const LABELS: Record<string, PlayerLabels> = {
+  en: {
+    play: "Play",
+    pause: "Pause",
+    prevSlide: "Previous slide",
+    nextSlide: "Next slide",
+    chapters: "Jump to chapter",
+    speed: "Playback speed",
+    subtitles: "Toggle subtitles",
+    notes: "Notes",
+    fullscreen: "Fullscreen",
+    exitFullscreen: "Exit fullscreen",
+    language: "Slidecast language",
+    noActiveCue: "Subtitles enabled (waiting for next cue).",
+    loadError: "Failed to load slidecast.",
+  },
+  ru: {
+    play: "Старт",
+    pause: "Пауза",
+    prevSlide: "Предыдущий слайд",
+    nextSlide: "Следующий слайд",
+    chapters: "Перейти к главе",
+    speed: "Скорость воспроизведения",
+    subtitles: "Субтитры",
+    notes: "Заметки",
+    fullscreen: "Во весь экран",
+    exitFullscreen: "Выйти из полноэкранного режима",
+    language: "Язык презентации",
+    noActiveCue: "Субтитры включены (ожидание следующей реплики).",
+    loadError: "Не удалось загрузить слайдкэст.",
+  },
+  es: {
+    play: "Reproducir",
+    pause: "Pausar",
+    prevSlide: "Diapositiva anterior",
+    nextSlide: "Diapositiva siguiente",
+    chapters: "Ir al capítulo",
+    speed: "Velocidad de reproducción",
+    subtitles: "Subtítulos",
+    notes: "Notas",
+    fullscreen: "Pantalla completa",
+    exitFullscreen: "Salir de pantalla completa",
+    language: "Idioma de la presentación",
+    noActiveCue: "Subtítulos activados (esperando la siguiente frase).",
+    loadError: "No se pudo cargar la presentación.",
+  },
+};
+
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
+const RATE_STORAGE_KEY = "sysnotes-player-rate";
+const CC_STORAGE_KEY = "sysnotes-player-cc";
+const PLAY_EVENT = "sysnotes-player:play";
+
+function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+function formatTime(ms: number): string {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function sanitizeSvgNode(svgMarkup: string): Node | null {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgMarkup, "image/svg+xml");
+  const svg = doc.documentElement;
+  if (!svg || svg.nodeName.toLowerCase() !== "svg") return null;
+
+  svg.querySelectorAll("script, foreignObject").forEach(el => el.remove());
+  const allNodes: Element[] = [svg, ...Array.from(svg.querySelectorAll("*"))];
+  for (const el of allNodes) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = (attr.value || "").trim().toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+      } else if (
+        (name === "href" || name === "xlink:href") &&
+        (val.startsWith("javascript:") || val.startsWith("data:text/html"))
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+  return document.importNode(svg, true);
+}
+
+function getDocumentTheme(): "light" | "dark" {
+  return document.documentElement.getAttribute("data-theme") === "dark"
+    ? "dark"
+    : "light";
+}
+
+const SHADOW_TEMPLATE = `
+<style>
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  :host {
+    display: block;
+    width: 100%;
+    color: var(--foreground, #282728);
+    font-family: var(--font-app, ui-monospace, monospace);
+  }
+  :host(:fullscreen) {
+    background: var(--background, #fdfdfd);
+    padding: 0.75rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  :host(:fullscreen) .player {
+    width: min(100%, calc((100vh - 110px) * 16 / 9));
+  }
+  .player {
+    border: 1px solid var(--border, #ece9e9);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--background, #fdfdfd);
+  }
+  .stage-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: var(--sc-aspect-ratio, 16 / 9);
+    background: var(--background, #fdfdfd);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage svg,
+  .stage img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+  }
+  /* Presentation (fullscreen) mode: multi-line bottom scrim subtitle overlay */
+  .sub-overlay {
+    display: none;
+    position: absolute;
+    left: 5%;
+    right: 5%;
+    bottom: 4%;
+    padding: 0.55rem 0.9rem;
+    border-radius: 8px;
+    background: rgba(15, 20, 32, 0.86);
+    color: #f8fafc;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: clamp(14px, 1.8vw, 22px);
+    line-height: 1.4;
+    text-align: center;
+    max-height: 4.9em;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  :host(:fullscreen) .sub-overlay.visible {
+    display: block;
+  }
+  .progress-row {
+    display: none;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.65rem 0;
+    border-top: 1px solid var(--border, #ece9e9);
+    background: color-mix(in srgb, var(--muted, #e6e6e6) 35%, var(--background, #fdfdfd));
+    font-size: 11px;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .progress-row.visible {
+    display: flex;
+  }
+  .progress-track {
+    position: relative;
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+  }
+  .progress-range {
+    width: 100%;
+    accent-color: var(--accent, #006cac);
+    cursor: pointer;
+    margin: 0;
+  }
+  .chapter-ticks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .chapter-tick {
+    position: absolute;
+    top: 50%;
+    width: 2px;
+    height: 10px;
+    transform: translate(-50%, -50%);
+    background: var(--foreground, #282728);
+    opacity: 0.45;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.65rem;
+    border-top: 1px solid var(--border, #ece9e9);
+    background: color-mix(in srgb, var(--muted, #e6e6e6) 35%, var(--background, #fdfdfd));
+    font-size: 12px;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border, #ece9e9);
+    background: var(--background, #fdfdfd);
+    color: var(--foreground, #282728);
+    font: inherit;
+    font-size: 12px;
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--accent, #006cac);
+    color: var(--accent, #006cac);
+  }
+  .btn:focus-visible,
+  .chapter-select:focus-visible {
+    outline: 2px dashed var(--accent, #006cac);
+    outline-offset: 1px;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .btn[aria-pressed="true"] {
+    background: var(--accent, #006cac);
+    color: var(--accent-foreground, #ffffff);
+    border-color: var(--accent, #006cac);
+    font-weight: 600;
+  }
+  .counter {
+    min-width: 3.2rem;
+    text-align: center;
+    color: var(--muted-foreground, #6b7280);
+    font-size: 12px;
+  }
+  .chapter-select {
+    max-width: 190px;
+    background: var(--background, #fdfdfd);
+    color: var(--foreground, #282728);
+    border: 1px solid var(--border, #ece9e9);
+    border-radius: 4px;
+    padding: 0.2rem 0.35rem;
+    font: inherit;
+    font-size: 12px;
+  }
+  .lang-group {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .spacer {
+    flex: 1 1 auto;
+  }
+  /* Blog/page mode: collapsible dropdown subtitle panel BELOW the presentation */
+  .sub-drawer {
+    display: none;
+    border-top: 1px solid var(--border, #ece9e9);
+    background: var(--background, #fdfdfd);
+    padding: 0.6rem 0.85rem;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--foreground, #282728);
+  }
+  .sub-drawer.visible {
+    display: block;
+  }
+  :host(:fullscreen) .sub-drawer {
+    display: none !important;
+  }
+  .sub-speaker {
+    display: inline-block;
+    margin-right: 0.45rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    background: var(--muted, #e6e6e6);
+    color: var(--accent, #006cac);
+    font-family: var(--font-app, ui-monospace, monospace);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .sub-empty {
+    color: var(--muted-foreground, #6b7280);
+    font-style: italic;
+  }
+  .notes-drawer {
+    display: none;
+    border-top: 1px dashed var(--border, #ece9e9);
+    background: var(--background, #fdfdfd);
+    padding: 0.6rem 0.85rem;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted-foreground, #6b7280);
+    white-space: pre-wrap;
+  }
+  .notes-drawer.visible {
+    display: block;
+  }
+  .error-msg {
+    padding: 0.75rem 1rem;
+    font-size: 13px;
+    color: var(--muted-foreground, #6b7280);
+  }
+  .hidden {
+    display: none !important;
+  }
+</style>
+<div class="player" tabindex="0">
+  <div class="stage-wrap">
+    <div class="stage" aria-live="polite"><slot></slot></div>
+    <div class="sub-overlay" aria-live="polite"></div>
+  </div>
+  <div class="progress-row">
+    <span class="time-cur">00:00</span>
+    <div class="progress-track">
+      <input type="range" min="0" max="1000" value="0" class="progress-range" aria-label="Seek timeline" />
+      <div class="chapter-ticks"></div>
+    </div>
+    <span class="time-dur">00:00</span>
+  </div>
+  <div class="controls">
+    <button type="button" class="btn btn-play hidden">Play</button>
+    <button type="button" class="btn btn-prev">&larr;</button>
+    <span class="counter">1 / 1</span>
+    <button type="button" class="btn btn-next">&rarr;</button>
+    <select class="chapter-select hidden"></select>
+    <span class="spacer"></span>
+    <div class="lang-group hidden" role="group"></div>
+    <button type="button" class="btn btn-speed hidden">1x</button>
+    <button type="button" class="btn btn-cc hidden" aria-pressed="false">CC</button>
+    <button type="button" class="btn btn-notes" aria-pressed="false">Notes</button>
+    <button type="button" class="btn btn-fs">Fullscreen</button>
+  </div>
+  <div class="sub-drawer" aria-live="polite"></div>
+  <div class="notes-drawer"></div>
+  <audio preload="metadata"></audio>
+</div>
+`;
+
+export class SysNotesPlayer extends HTMLElement {
+  private root: ShadowRoot;
+  private pack: SlidecastPack | null = null;
+  private postLang = "en";
+  private activeLang = "en";
+  private theme: "light" | "dark" = "light";
+  private slideIndex = 0;
+  private ccEnabled = false;
+  private notesOpen = false;
+  private speedIndex = 1;
+  private playing = false;
+  private vttCues: VttCue[] = [];
+  private themeObserver: MutationObserver | null = null;
+  private initialized = false;
+
+  private playerEl!: HTMLDivElement;
+  private stageWrap!: HTMLDivElement;
+  private stageEl!: HTMLDivElement;
+  private subOverlay!: HTMLDivElement;
+  private subDrawer!: HTMLDivElement;
+  private notesDrawer!: HTMLDivElement;
+  private progressRow!: HTMLDivElement;
+  private progressInput!: HTMLInputElement;
+  private ticksEl!: HTMLDivElement;
+  private timeCurEl!: HTMLSpanElement;
+  private timeDurEl!: HTMLSpanElement;
+  private btnPlay!: HTMLButtonElement;
+  private btnPrev!: HTMLButtonElement;
+  private btnNext!: HTMLButtonElement;
+  private counterEl!: HTMLSpanElement;
+  private chaptersEl!: HTMLSelectElement;
+  private langGroupEl!: HTMLDivElement;
+  private btnSpeed!: HTMLButtonElement;
+  private btnCc!: HTMLButtonElement;
+  private btnNotes!: HTMLButtonElement;
+  private btnFs!: HTMLButtonElement;
+  private audioEl!: HTMLAudioElement;
+
+  private readonly onOtherPlay = (ev: Event) => {
+    const custom = ev as CustomEvent<HTMLElement>;
+    if (custom.detail !== this && !this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+  };
+
+  private readonly onBeforeSwap = () => {
+    this.teardownPlayback();
+  };
+
+  private readonly onFullscreenChange = () => {
+    const isFs = document.fullscreenElement === this;
+    const t = this.labels();
+    this.btnFs.textContent = isFs ? t.exitFullscreen : t.fullscreen;
+    this.btnFs.setAttribute("aria-pressed", String(isFs));
+  };
+
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: "open" });
+    this.root.innerHTML = SHADOW_TEMPLATE;
+    this.bindElements();
+  }
+
+  private bindElements(): void {
+    const q = <T extends HTMLElement>(sel: string) =>
+      this.root.querySelector(sel) as T;
+    this.playerEl = q<HTMLDivElement>(".player");
+    this.stageWrap = q<HTMLDivElement>(".stage-wrap");
+    this.stageEl = q<HTMLDivElement>(".stage");
+    this.subOverlay = q<HTMLDivElement>(".sub-overlay");
+    this.subDrawer = q<HTMLDivElement>(".sub-drawer");
+    this.notesDrawer = q<HTMLDivElement>(".notes-drawer");
+    this.progressRow = q<HTMLDivElement>(".progress-row");
+    this.progressInput = q<HTMLInputElement>(".progress-range");
+    this.ticksEl = q<HTMLDivElement>(".chapter-ticks");
+    this.timeCurEl = q<HTMLSpanElement>(".time-cur");
+    this.timeDurEl = q<HTMLSpanElement>(".time-dur");
+    this.btnPlay = q<HTMLButtonElement>(".btn-play");
+    this.btnPrev = q<HTMLButtonElement>(".btn-prev");
+    this.btnNext = q<HTMLButtonElement>(".btn-next");
+    this.counterEl = q<HTMLSpanElement>(".counter");
+    this.chaptersEl = q<HTMLSelectElement>(".chapter-select");
+    this.langGroupEl = q<HTMLDivElement>(".lang-group");
+    this.btnSpeed = q<HTMLButtonElement>(".btn-speed");
+    this.btnCc = q<HTMLButtonElement>(".btn-cc");
+    this.btnNotes = q<HTMLButtonElement>(".btn-notes");
+    this.btnFs = q<HTMLButtonElement>(".btn-fs");
+    this.audioEl = q<HTMLAudioElement>("audio");
+  }
+
+  connectedCallback(): void {
+    this.postLang = (this.dataset.lang || "en").trim().toLowerCase();
+    this.theme = getDocumentTheme();
+
+    const aspect = this.dataset.aspectRatio?.trim();
+    if (aspect) {
+      this.stageWrap.style.setProperty(
+        "--sc-aspect-ratio",
+        aspect.replace(":", " / ")
+      );
+    }
+
+    const savedRate = Number(readStorage(RATE_STORAGE_KEY));
+    const rateIdx = SPEED_OPTIONS.indexOf(savedRate);
+    if (rateIdx >= 0) {
+      this.speedIndex = rateIdx;
+      this.btnSpeed.textContent = `${SPEED_OPTIONS[rateIdx]}x`;
+    }
+
+    this.applyLocalizedLabels();
+
+    if (!this.initialized) {
+      this.initialized = true;
+      this.attachControlListeners();
+    }
+
+    this.themeObserver = new MutationObserver(() => {
+      const next = getDocumentTheme();
+      if (next !== this.theme) {
+        this.theme = next;
+        this.renderSlide();
+      }
+    });
+    this.themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
+    window.addEventListener(PLAY_EVENT, this.onOtherPlay);
+    document.addEventListener("astro:before-swap", this.onBeforeSwap);
+    document.addEventListener("fullscreenchange", this.onFullscreenChange);
+
+    if (!this.pack && this.dataset.src) {
+      void this.fetchPack(this.dataset.src);
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.teardownPlayback();
+    this.themeObserver?.disconnect();
+    this.themeObserver = null;
+    window.removeEventListener(PLAY_EVENT, this.onOtherPlay);
+    document.removeEventListener("astro:before-swap", this.onBeforeSwap);
+    document.removeEventListener("fullscreenchange", this.onFullscreenChange);
+  }
+
+  private teardownPlayback(): void {
+    if (!this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+    this.playing = false;
+    if (document.fullscreenElement === this) {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }
+
+  private labels(): PlayerLabels {
+    return LABELS[this.postLang] ?? LABELS.en;
+  }
+
+  private applyLocalizedLabels(): void {
+    const t = this.labels();
+    this.btnPlay.textContent = this.playing ? t.pause : t.play;
+    this.btnPrev.setAttribute("aria-label", t.prevSlide);
+    this.btnNext.setAttribute("aria-label", t.nextSlide);
+    this.chaptersEl.setAttribute("aria-label", t.chapters);
+    this.langGroupEl.setAttribute("aria-label", t.language);
+    this.btnSpeed.setAttribute("aria-label", t.speed);
+    this.btnCc.setAttribute("aria-label", t.subtitles);
+    this.btnNotes.textContent = t.notes;
+    this.btnFs.textContent =
+      document.fullscreenElement === this ? t.exitFullscreen : t.fullscreen;
+  }
+
+  private attachControlListeners(): void {
+    this.btnPrev.addEventListener("click", () => this.stepSlide(-1));
+    this.btnNext.addEventListener("click", () => this.stepSlide(1));
+
+    this.chaptersEl.addEventListener("change", () => {
+      const data = this.activeLangData();
+      if (!data) return;
+      const chIdx = Number(this.chaptersEl.value);
+      const ch = (data.chapters ?? []).find(c => c.index === chIdx);
+      if (!ch) return;
+      const idx = data.slides.findIndex(s => s.id === ch.slide_id);
+      if (idx >= 0) this.slideIndex = idx;
+      if (data.mode === "deepdive" && typeof ch.start_ms === "number") {
+        this.audioEl.currentTime = ch.start_ms / 1000;
+      }
+      this.renderSlide();
+    });
+
+    this.btnPlay.addEventListener("click", () => {
+      if (this.audioEl.paused) {
+        window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: this }));
+        void this.audioEl.play().catch(() => {});
+      } else {
+        this.audioEl.pause();
+      }
+    });
+
+    this.btnSpeed.addEventListener("click", () => {
+      this.speedIndex = (this.speedIndex + 1) % SPEED_OPTIONS.length;
+      const rate = SPEED_OPTIONS[this.speedIndex];
+      this.audioEl.playbackRate = rate;
+      this.btnSpeed.textContent = `${rate}x`;
+      writeStorage(RATE_STORAGE_KEY, String(rate));
+    });
+
+    this.btnCc.addEventListener("click", () => {
+      this.ccEnabled = !this.ccEnabled;
+      writeStorage(CC_STORAGE_KEY, this.ccEnabled ? "on" : "off");
+      this.updateSubtitles();
+    });
+
+    this.btnNotes.addEventListener("click", () => {
+      this.notesOpen = !this.notesOpen;
+      this.renderSlide();
+    });
+
+    this.btnFs.addEventListener("click", () => {
+      if (document.fullscreenElement === this) {
+        void document.exitFullscreen?.().catch(() => {});
+      } else {
+        void this.requestFullscreen?.().catch(() => {});
+      }
+    });
+
+    this.audioEl.addEventListener("play", () => {
+      this.playing = true;
+      this.btnPlay.textContent = this.labels().pause;
+      this.updateMediaSession();
+    });
+
+    this.audioEl.addEventListener("pause", () => {
+      this.playing = false;
+      this.btnPlay.textContent = this.labels().play;
+    });
+
+    this.audioEl.addEventListener("timeupdate", () => {
+      const data = this.activeLangData();
+      if (!data) return;
+      const durMs =
+        this.audioEl.duration && Number.isFinite(this.audioEl.duration)
+          ? this.audioEl.duration * 1000
+          : (data.audio?.duration_ms ?? 0);
+      const curMs = (this.audioEl.currentTime || 0) * 1000;
+      this.timeCurEl.textContent = formatTime(curMs);
+      if (durMs > 0) {
+        this.progressInput.value = String(Math.round((curMs / durMs) * 1000));
+      }
+      if (Array.isArray(data.timeline)) {
+        const cue = data.timeline.find(
+          t => curMs >= t.start_ms && curMs < t.end_ms
+        );
+        if (cue) {
+          const idx = data.slides.findIndex(s => s.id === cue.slide_id);
+          if (idx >= 0 && idx !== this.slideIndex) {
+            this.slideIndex = idx;
+            this.renderSlide();
+            return;
+          }
+        }
+      }
+      this.updateSubtitles();
+    });
+
+    this.progressInput.addEventListener("input", () => {
+      const data = this.activeLangData();
+      const durSec =
+        this.audioEl.duration && Number.isFinite(this.audioEl.duration)
+          ? this.audioEl.duration
+          : (data?.audio?.duration_ms ?? 0) / 1000;
+      if (durSec > 0) {
+        this.audioEl.currentTime =
+          (Number(this.progressInput.value) / 1000) * durSec;
+      }
+    });
+
+    this.playerEl.addEventListener("keydown", e => {
+      const target = e.target as HTMLElement | null;
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) {
+        return;
+      }
+      const data = this.activeLangData();
+      if (!data) return;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        this.stepSlide(1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.stepSlide(-1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        this.slideIndex = 0;
+        this.renderSlide();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        this.slideIndex = data.slides.length - 1;
+        this.renderSlide();
+      } else if (e.key === " " || e.key.toLowerCase() === "k") {
+        if (data.mode === "deepdive") {
+          e.preventDefault();
+          this.btnPlay.click();
+        }
+      } else if (e.key.toLowerCase() === "c") {
+        if (!this.btnCc.classList.contains("hidden")) {
+          e.preventDefault();
+          this.btnCc.click();
+        }
+      } else if (e.key.toLowerCase() === "n") {
+        if (!this.btnNotes.disabled) {
+          e.preventDefault();
+          this.btnNotes.click();
+        }
+      } else if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        this.btnFs.click();
+      }
+    });
+  }
+
+  private async fetchPack(url: string): Promise<void> {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = (await resp.json()) as SlidecastPack;
+      if (
+        !json ||
+        json.pack_format !== "slidecast-pack" ||
+        !json.langs ||
+        typeof json.langs !== "object"
+      ) {
+        throw new Error("Invalid slidecast-pack payload");
+      }
+      this.pack = json;
+      const available = Object.keys(json.langs);
+      if (available.length === 0) return;
+
+      if (json.aspect_ratio) {
+        this.stageWrap.style.setProperty(
+          "--sc-aspect-ratio",
+          json.aspect_ratio.replace(":", " / ")
+        );
+      }
+
+      this.buildLangButtons(available);
+      const initialLang = json.langs[this.postLang]
+        ? this.postLang
+        : json.langs[json.default_lang]
+          ? json.default_lang
+          : available[0];
+      this.selectLanguage(initialLang);
+    } catch {
+      const msg = document.createElement("div");
+      msg.className = "error-msg";
+      msg.textContent = this.labels().loadError;
+      this.stageEl.replaceChildren(msg);
+    }
+  }
+
+  private buildLangButtons(langs: string[]): void {
+    this.langGroupEl.replaceChildren();
+    if (langs.length <= 1) {
+      this.langGroupEl.classList.add("hidden");
+      return;
+    }
+    this.langGroupEl.classList.remove("hidden");
+    for (const code of langs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn";
+      btn.dataset.lang = code;
+      btn.textContent = code.toUpperCase();
+      btn.addEventListener("click", () => this.selectLanguage(code));
+      this.langGroupEl.appendChild(btn);
+    }
+  }
+
+  private activeLangData(): PackLangData | null {
+    if (!this.pack) return null;
+    return this.pack.langs[this.activeLang] ?? null;
+  }
+
+  private mediaUrl(objectKey: string): string {
+    const base = (
+      this.dataset.mediaBase || "https://media.oldienki.xyz"
+    ).replace(/\/+$/, "");
+    return `${base}/${objectKey.replace(/^\/+/, "")}`;
+  }
+
+  private selectLanguage(nextLang: string): void {
+    if (!this.pack || !this.pack.langs[nextLang]) return;
+
+    const prevData = this.activeLangData();
+    const nextData = this.pack.langs[nextLang];
+    const wasPlaying = this.playing;
+    const prevSlideId = prevData?.slides[this.slideIndex]?.id ?? null;
+
+    const mapped =
+      prevData?.mode === "deepdive" && nextData.mode === "deepdive"
+        ? mapTimelinePosition(
+            prevData.timeline ?? [],
+            nextData.timeline ?? [],
+            Math.round((this.audioEl.currentTime || 0) * 1000),
+            prevSlideId
+          )
+        : { slideId: prevSlideId, targetMs: 0 };
+
+    this.activeLang = nextLang;
+    if (mapped.slideId) {
+      const nextIdx = nextData.slides.findIndex(s => s.id === mapped.slideId);
+      if (nextIdx >= 0) this.slideIndex = nextIdx;
+    }
+
+    this.langGroupEl.querySelectorAll("button").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === nextLang));
+    });
+
+    this.setupModeForActiveLang(mapped.targetMs, wasPlaying);
+    this.renderSlide();
+  }
+
+  private setupModeForActiveLang(targetMs: number, resumePlay: boolean): void {
+    const data = this.activeLangData();
+    if (!data) return;
+
+    const isDeepDive = Boolean(data.mode === "deepdive" && data.audio?.object);
+    this.progressRow.classList.toggle("visible", isDeepDive);
+    this.btnPlay.classList.toggle("hidden", !isDeepDive);
+    this.btnSpeed.classList.toggle("hidden", !isDeepDive);
+
+    this.vttCues = isDeepDive ? parseVtt(data.subtitles_vtt ?? "") : [];
+    this.ccEnabled = isDeepDive
+      ? shouldAutoEnableSubtitles(
+          this.postLang,
+          this.activeLang,
+          readStorage(CC_STORAGE_KEY)
+        )
+      : false;
+
+    this.chaptersEl.replaceChildren();
+    const chapters = data.chapters ?? [];
+    if (chapters.length > 0) {
+      for (const ch of chapters) {
+        const opt = document.createElement("option");
+        opt.value = String(ch.index);
+        opt.textContent = `${ch.index}. ${ch.title || ch.id}`;
+        this.chaptersEl.appendChild(opt);
+      }
+      this.chaptersEl.classList.remove("hidden");
+    } else {
+      this.chaptersEl.classList.add("hidden");
+    }
+
+    this.ticksEl.replaceChildren();
+    if (isDeepDive && data.audio) {
+      const durMs = data.audio.duration_ms || 0;
+      this.timeDurEl.textContent = formatTime(durMs);
+      this.timeCurEl.textContent = formatTime(targetMs);
+      if (durMs > 0) {
+        for (const ch of chapters) {
+          if (
+            typeof ch.start_ms === "number" &&
+            ch.start_ms > 0 &&
+            ch.start_ms < durMs
+          ) {
+            const tick = document.createElement("span");
+            tick.className = "chapter-tick";
+            tick.style.left = `${(ch.start_ms / durMs) * 100}%`;
+            this.ticksEl.appendChild(tick);
+          }
+        }
+      }
+
+      this.audioEl.pause();
+      // Set crossOrigin BEFORE src so browsers send a CORS request cleanly
+      this.audioEl.crossOrigin = "anonymous";
+      this.audioEl.src = this.mediaUrl(data.audio.object);
+      this.audioEl.playbackRate = SPEED_OPTIONS[this.speedIndex];
+
+      if (targetMs > 0 || resumePlay) {
+        this.audioEl.addEventListener(
+          "loadedmetadata",
+          () => {
+            if (targetMs > 0) this.audioEl.currentTime = targetMs / 1000;
+            if (resumePlay) void this.audioEl.play().catch(() => {});
+          },
+          { once: true }
+        );
+      }
+    } else {
+      this.audioEl.pause();
+      this.audioEl.removeAttribute("src");
+      this.playing = false;
+      this.btnPlay.textContent = this.labels().play;
+    }
+  }
+
+  private stepSlide(delta: number): void {
+    const data = this.activeLangData();
+    if (!data) return;
+    const next = Math.max(
+      0,
+      Math.min(data.slides.length - 1, this.slideIndex + delta)
+    );
+    if (next === this.slideIndex) return;
+    this.slideIndex = next;
+    if (data.mode === "deepdive" && Array.isArray(data.timeline)) {
+      const targetId = data.slides[next]?.id;
+      const cue = data.timeline.find(t => t.slide_id === targetId);
+      if (cue) {
+        this.audioEl.currentTime = cue.start_ms / 1000;
+      }
+    }
+    this.renderSlide();
+  }
+
+  private renderSlide(): void {
+    const data = this.activeLangData();
+    if (!data || !this.pack || data.slides.length === 0) return;
+
+    this.slideIndex = Math.max(
+      0,
+      Math.min(data.slides.length - 1, this.slideIndex)
+    );
+    const slide = data.slides[this.slideIndex];
+    const payload =
+      (slide[this.theme] as string | undefined) ||
+      slide.light ||
+      slide.dark ||
+      "";
+
+    this.stageEl.replaceChildren();
+    if (this.pack.slide_format === "svg") {
+      const node = sanitizeSvgNode(payload);
+      if (node) this.stageEl.appendChild(node);
+    } else {
+      const img = document.createElement("img");
+      img.src = this.mediaUrl(payload);
+      img.alt = slide.heading || `Slide ${this.slideIndex + 1}`;
+      this.stageEl.appendChild(img);
+
+      const nextSlide = data.slides[this.slideIndex + 1];
+      if (nextSlide) {
+        const nextPayload =
+          (nextSlide[this.theme] as string | undefined) ||
+          nextSlide.light ||
+          "";
+        if (nextPayload) {
+          const preload = new Image();
+          preload.src = this.mediaUrl(nextPayload);
+        }
+      }
+    }
+
+    this.counterEl.textContent = `${this.slideIndex + 1} / ${data.slides.length}`;
+    this.btnPrev.disabled = this.slideIndex <= 0;
+    this.btnNext.disabled = this.slideIndex >= data.slides.length - 1;
+
+    const notes = (slide.notes || "").trim();
+    this.btnNotes.disabled = !notes;
+    this.btnNotes.setAttribute(
+      "aria-pressed",
+      String(this.notesOpen && Boolean(notes))
+    );
+    if (this.notesOpen && notes) {
+      this.notesDrawer.textContent = notes;
+      this.notesDrawer.classList.add("visible");
+    } else {
+      this.notesDrawer.classList.remove("visible");
+    }
+
+    if (this.chaptersEl.options.length > 0 && slide.chapter_index) {
+      this.chaptersEl.value = String(slide.chapter_index);
+    }
+
+    this.updateSubtitles();
+  }
+
+  private renderCueInto(container: HTMLElement, cue: VttCue | null): void {
+    container.replaceChildren();
+    if (!cue) {
+      const span = document.createElement("span");
+      span.className = "sub-empty";
+      span.textContent = this.labels().noActiveCue;
+      container.appendChild(span);
+      return;
+    }
+    if (cue.speaker) {
+      const badge = document.createElement("span");
+      badge.className = "sub-speaker";
+      badge.textContent = cue.speaker;
+      container.appendChild(badge);
+    }
+    container.appendChild(document.createTextNode(cue.text));
+  }
+
+  private updateSubtitles(): void {
+    const data = this.activeLangData();
+    const hasSubs = Boolean(
+      data && data.mode === "deepdive" && this.vttCues.length > 0
+    );
+    this.btnCc.classList.toggle("hidden", !hasSubs);
+    this.btnCc.setAttribute("aria-pressed", String(this.ccEnabled));
+
+    if (!hasSubs || !this.ccEnabled || !data) {
+      this.subDrawer.classList.remove("visible");
+      this.subOverlay.classList.remove("visible");
+      return;
+    }
+
+    const curMs = Math.round((this.audioEl.currentTime || 0) * 1000);
+    let cue = findActiveCue(this.vttCues, curMs);
+    if (!cue && !this.playing && curMs === 0) {
+      const slideId = data.slides[this.slideIndex]?.id;
+      const tl = (data.timeline ?? []).find(t => t.slide_id === slideId);
+      if (tl) {
+        cue =
+          this.vttCues.find(
+            c => c.startMs >= tl.start_ms && c.startMs < tl.end_ms
+          ) ?? findActiveCue(this.vttCues, tl.start_ms + 50);
+      }
+    }
+
+    this.renderCueInto(this.subDrawer, cue);
+    this.renderCueInto(this.subOverlay, cue);
+    this.subDrawer.classList.add("visible");
+    this.subOverlay.classList.add("visible");
+  }
+
+  private updateMediaSession(): void {
+    if (!("mediaSession" in navigator) || !this.pack) return;
+    const data = this.activeLangData();
+    if (!data) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: data.title || this.dataset.title || this.pack.id,
+        artist: "SysNotes",
+      });
+      navigator.mediaSession.setActionHandler("play", () => {
+        void this.audioEl.play().catch(() => {});
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        this.audioEl.pause();
+      });
+      navigator.mediaSession.setActionHandler("previoustrack", () => {
+        this.stepSlide(-1);
+      });
+      navigator.mediaSession.setActionHandler("nexttrack", () => {
+        this.stepSlide(1);
+      });
+    } catch {
+      // Ignore browsers with partial Media Session support.
+    }
+  }
+}
+
+if (!customElements.get("sysnotes-player")) {
+  customElements.define("sysnotes-player", SysNotesPlayer);
+}

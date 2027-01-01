@@ -233,6 +233,13 @@ const siteOrigin = Astro.site ?? Astro.url;
     <slot />
     <script>
       import "@/scripts/theme";
+      function mountSlidecastPlayers() {
+        if (document.querySelector("sysnotes-player")) {
+          void import("@/scripts/sysnotes-player");
+        }
+      }
+      mountSlidecastPlayers();
+      document.addEventListener("astro:page-load", mountSlidecastPlayers);
     </script>
     <CustomBodyEnd />
   </body>

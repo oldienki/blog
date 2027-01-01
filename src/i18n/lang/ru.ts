@@ -76,4 +76,17 @@ export default {
     message: "Страница не найдена",
     goHome: "На главную",
   },
+  player: {
+    play: "Старт",
+    pause: "Пауза",
+    prevSlide: "Предыдущий слайд",
+    nextSlide: "Следующий слайд",
+    chapters: "Перейти к главе",
+    speed: "Скорость воспроизведения",
+    subtitles: "Субтитры",
+    notes: "Заметки",
+    fullscreen: "Во весь экран",
+    exitFullscreen: "Выйти из полноэкранного режима",
+    language: "Язык презентации",
+  },
 } satisfies UIStrings;

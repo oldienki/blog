@@ -77,4 +77,17 @@ export default {
     message: "Página no encontrada",
     goHome: "Volver al inicio",
   },
+  player: {
+    play: "Reproducir",
+    pause: "Pausar",
+    prevSlide: "Diapositiva anterior",
+    nextSlide: "Diapositiva siguiente",
+    chapters: "Ir al capítulo",
+    speed: "Velocidad de reproducción",
+    subtitles: "Subtítulos",
+    notes: "Notas",
+    fullscreen: "Pantalla completa",
+    exitFullscreen: "Salir de pantalla completa",
+    language: "Idioma de la presentación",
+  },
 } satisfies UIStrings;

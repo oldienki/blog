@@ -75,4 +75,17 @@ export interface UIStrings {
     message: string;
     goHome: string;
   };
+  player?: {
+    play: string;
+    pause: string;
+    prevSlide: string;
+    nextSlide: string;
+    chapters: string;
+    speed: string;
+    subtitles: string;
+    notes: string;
+    fullscreen: string;
+    exitFullscreen: string;
+    language: string;
+  };
 }
