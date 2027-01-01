@@ -1,0 +1,776 @@
+#!/usr/bin/env python3
+"""Import packed slidecast-pack v1 JSON files or raw agentic slidecast bundles into
+SysNotes (`slidecast/<name>.toml` + `slidecast/<name>.json`) and upload binary assets
+(`.m4a` audio and `.webp` slides) content-addressed by SHA-256 to Cloudflare R2.
+
+Python 3.11+ standard library only (plus local `rclone` for R2 uploads).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+R2_REMOTE = "r2:blog-media"
+PUBLIC_BASE_URL = "https://media.oldienki.xyz"
+DEFAULT_ORIGIN = "https://blog.oldienki.xyz"
+REPO_ROOT = Path(__file__).resolve().parent
+SLIDECAST_DIR = REPO_ROOT / "slidecast"
+CORS_TEMPLATE_PATH = REPO_ROOT / "docs" / "r2-cors.json"
+
+PACK_SCHEMA_VERSION = 1
+PACK_FORMAT = "slidecast-pack"
+FLAT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+LANG_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+EMBEDDED_RASTER_RE = re.compile(r"data:image/(?!svg\+xml\b)", re.IGNORECASE)
+TRAILING_LANG_RE = re.compile(r"[-_](?:ru|en|es)$", re.IGNORECASE)
+SIZE_WARN_BYTES = 3 * 1024 * 1024
+RCLONE_TIMEOUT = 300
+CORS_TIMEOUT = 15
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    """Summary of an imported slidecast catalog entry."""
+
+    name: str
+    toml_path: Path
+    json_path: Path
+    slide_format: str
+    default_lang: str
+    langs: tuple[str, ...]
+    slide_count: int
+    uploaded_objects: tuple[str, ...]
+    skipped_objects: tuple[str, ...]
+    warnings: tuple[str, ...]
+
+
+def validate_flat_name(name: str) -> str:
+    cleaned = name.strip()
+    if (
+        not cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or not FLAT_NAME_RE.match(cleaned)
+    ):
+        raise ValueError(
+            f"Invalid slidecast name '{name}': must match {FLAT_NAME_RE.pattern} "
+            "with no path separators or '..'"
+        )
+    return cleaned
+
+
+def validate_lang_code(lang: str, context: str) -> str:
+    cleaned = str(lang or "").strip()
+    if not cleaned or not LANG_CODE_RE.match(cleaned):
+        raise ValueError(
+            f"{context}: invalid language code {lang!r} (must match {LANG_CODE_RE.pattern})"
+        )
+    return cleaned
+
+
+def is_within_root(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def require_contained_file(root: Path, rel_path: str, label: str) -> Path:
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        raise ValueError(f"{root.name}: missing {label} path")
+    candidate = (root / rel_path).resolve()
+    if not is_within_root(candidate, root):
+        raise ValueError(f"{root.name}: {label} path escapes directory: {rel_path}")
+    if not candidate.is_file():
+        raise ValueError(f"{root.name}: {label} file not found: {rel_path} ({candidate})")
+    return candidate
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=str(path.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
+def remote_exists(remote_target: str, *, timeout: int = RCLONE_TIMEOUT) -> bool:
+    res = subprocess.run(
+        ["rclone", "lsf", remote_target],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    return res.returncode == 0 and bool(res.stdout.strip())
+
+
+def upload_to_r2(
+    src_path: Path,
+    object_key: str,
+    *,
+    remote: str = R2_REMOTE,
+    dry_run: bool = False,
+    timeout: int = RCLONE_TIMEOUT,
+) -> bool:
+    """Upload src_path to `<remote>/<object_key>` if absent. Returns True if uploaded."""
+    target = f"{remote.rstrip('/')}/{object_key}"
+    if dry_run:
+        return True
+    if not shutil.which("rclone"):
+        raise RuntimeError(
+            "rclone is not installed or not on PATH (pass --no-upload to skip R2 uploads)"
+        )
+    if remote_exists(target, timeout=timeout):
+        return False
+    res = subprocess.run(
+        ["rclone", "copyto", str(src_path), target],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "").strip()
+        raise RuntimeError(f"rclone copyto failed for {object_key}: {detail}")
+    return True
+
+
+def format_toml_scalar(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ", ".join(format_toml_scalar(v) for v in value) + "]"
+    raise TypeError(f"Unsupported TOML scalar type: {type(value)!r}")
+
+
+def format_toml_key(key: str) -> str:
+    if re.match(r"^[A-Za-z0-9_-]+$", key):
+        return key
+    return json.dumps(key, ensure_ascii=False)
+
+
+def render_catalog_toml(
+    *,
+    name: str,
+    pack_filename: str,
+    runtime_pack: dict[str, Any],
+    caption: bool,
+) -> str:
+    lines = [
+        f"schema_version = {PACK_SCHEMA_VERSION}",
+        f"name = {format_toml_scalar(name)}",
+        f"default_lang = {format_toml_scalar(runtime_pack['default_lang'])}",
+        f"slide_format = {format_toml_scalar(runtime_pack['slide_format'])}",
+        f"aspect_ratio = {format_toml_scalar(runtime_pack['aspect_ratio'])}",
+        f"width = {int(runtime_pack['width'])}",
+        f"height = {int(runtime_pack['height'])}",
+        f"themes = {format_toml_scalar(list(runtime_pack['themes']))}",
+        f"caption = {format_toml_scalar(caption)}",
+        f"pack = {format_toml_scalar(pack_filename)}",
+        "",
+        "[title]",
+    ]
+    langs: dict[str, dict[str, Any]] = runtime_pack["langs"]
+    for lang, data in langs.items():
+        title = str(data.get("title") or name)
+        lines.append(f"{format_toml_key(lang)} = {format_toml_scalar(title)}")
+
+    for lang, data in langs.items():
+        lines.append("")
+        lines.append(f"[langs.{format_toml_key(lang)}]")
+        lines.append(f"mode = {format_toml_scalar(data['mode'])}")
+        lines.append(f"slide_count = {len(data['slides'])}")
+        audio = data.get("audio")
+        if isinstance(audio, dict) and audio.get("object"):
+            lines.append(f"audio = {format_toml_scalar(audio['object'])}")
+            lines.append(f"duration_ms = {int(audio.get('duration_ms') or 0)}")
+        lines.append(
+            f"has_subtitles = {format_toml_scalar(bool(str(data.get('subtitles_vtt') or '').strip()))}"
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def _validate_svg_text(svg_text: str, label: str) -> str:
+    if not isinstance(svg_text, str) or "<svg" not in svg_text.lower():
+        raise ValueError(f"{label}: expected inline <svg> markup")
+    if EMBEDDED_RASTER_RE.search(svg_text):
+        raise ValueError(
+            f"{label}: embedded raster data:image/ payload is forbidden in SVG slidecasts "
+            "(use Marp WebP for raster images)"
+        )
+    return svg_text
+
+
+def _load_from_packed_json(
+    pack_path: Path,
+    *,
+    name_override: str | None,
+    default_lang_override: str | None,
+) -> tuple[str, dict[str, Any], dict[str, Path]]:
+    try:
+        raw = json.loads(pack_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {pack_path}: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise ValueError(f"{pack_path}: expected JSON object")
+    if raw.get("schema_version") != PACK_SCHEMA_VERSION or raw.get("pack_format") != PACK_FORMAT:
+        raise ValueError(
+            f"{pack_path}: expected schema_version={PACK_SCHEMA_VERSION} and "
+            f"pack_format='{PACK_FORMAT}'"
+        )
+
+    slide_format = str(raw.get("slide_format") or "").strip().lower()
+    if slide_format not in {"svg", "webp"}:
+        raise ValueError(f"{pack_path}: unsupported slide_format={slide_format!r}")
+
+    themes = raw.get("themes")
+    if not isinstance(themes, list) or not themes or not all(isinstance(t, str) and t.strip() for t in themes):
+        raise ValueError(f"{pack_path}: 'themes' must be a non-empty list")
+    themes = [str(t).strip() for t in themes]
+
+    langs_raw = raw.get("langs")
+    if not isinstance(langs_raw, dict) or not langs_raw:
+        raise ValueError(f"{pack_path}: 'langs' must be a non-empty object")
+
+    raw_name = name_override if name_override is not None else str(raw.get("id") or pack_path.stem)
+    name = validate_flat_name(raw_name)
+
+    pack_dir = pack_path.resolve().parent
+    uploads: dict[str, Path] = {}
+    runtime_langs: dict[str, dict[str, Any]] = {}
+    base_slide_ids: list[str] | None = None
+    seen_langs_lower: set[str] = set()
+
+    for raw_lang, entry in langs_raw.items():
+        lang = validate_lang_code(raw_lang, str(pack_path))
+        if lang.lower() in seen_langs_lower:
+            raise ValueError(f"{pack_path}: duplicate language '{lang}'")
+        seen_langs_lower.add(lang.lower())
+        if not isinstance(entry, dict):
+            raise ValueError(f"{pack_path}: langs['{lang}'] must be an object")
+
+        mode = str(entry.get("mode") or "deck").strip().lower()
+        if mode not in {"deck", "deepdive"}:
+            raise ValueError(f"{pack_path}: langs['{lang}'].mode={mode!r} unsupported")
+
+        slides = entry.get("slides")
+        if not isinstance(slides, list) or not slides:
+            raise ValueError(f"{pack_path}: langs['{lang}'].slides must be a non-empty list")
+
+        slide_ids = [str(s.get("id") or "").strip() for s in slides]
+        if any(not sid for sid in slide_ids):
+            raise ValueError(f"{pack_path}: langs['{lang}'] contains slide without 'id'")
+        if len(set(slide_ids)) != len(slide_ids):
+            raise ValueError(f"{pack_path}: langs['{lang}'] contains duplicate slide IDs")
+        if base_slide_ids is None:
+            base_slide_ids = slide_ids
+        elif slide_ids != base_slide_ids:
+            raise ValueError(
+                f"{pack_path}: slide ID parity mismatch for '{lang}' "
+                f"(expected {base_slide_ids}, got {slide_ids})"
+            )
+
+        out_slides: list[dict[str, Any]] = []
+        for idx, slide in enumerate(slides, start=1):
+            out_slide: dict[str, Any] = {
+                "id": str(slide["id"]).strip(),
+                "index": int(slide.get("index") or idx),
+                "heading": str(slide.get("heading") or ""),
+                "chapter_index": int(slide.get("chapter_index") or 0),
+                "notes": str(slide.get("notes") or ""),
+            }
+            for th in themes:
+                val = slide.get(th)
+                if not isinstance(val, str) or not val.strip():
+                    raise ValueError(
+                        f"{pack_path}: langs['{lang}'] slide '{slide['id']}' missing '{th}'"
+                    )
+                if slide_format == "svg":
+                    out_slide[th] = _validate_svg_text(
+                        val, f"{pack_path.name} ({lang}/{slide['id']}/{th})"
+                    )
+                else:
+                    src_img = require_contained_file(
+                        pack_dir, val, f"{lang} slide '{slide['id']}' ({th})"
+                    )
+                    digest = sha256_file(src_img)
+                    ext = src_img.suffix.lower() or ".webp"
+                    obj_key = f"{digest}{ext}"
+                    uploads[obj_key] = src_img
+                    out_slide[th] = obj_key
+            out_slides.append(out_slide)
+
+        out_lang: dict[str, Any] = {
+            "mode": mode,
+            "title": str(entry.get("title") or ""),
+            "subtitle": str(entry.get("subtitle") or ""),
+            "slides": out_slides,
+            "chapters": list(entry.get("chapters") or []),
+        }
+
+        if mode == "deepdive":
+            audio_meta = entry.get("audio")
+            if not isinstance(audio_meta, dict):
+                raise ValueError(f"{pack_path}: langs['{lang}'] deepdive missing 'audio'")
+            if audio_meta.get("file"):
+                audio_src = require_contained_file(pack_dir, str(audio_meta["file"]), f"{lang} audio")
+                audio_sha = sha256_file(audio_src)
+                audio_ext = audio_src.suffix.lower() or ".m4a"
+                audio_obj = f"{audio_sha}{audio_ext}"
+                uploads[audio_obj] = audio_src
+            elif audio_meta.get("object"):
+                audio_obj = str(audio_meta["object"]).strip()
+            else:
+                raise ValueError(
+                    f"{pack_path}: langs['{lang}'].audio must define 'file' or 'object'"
+                )
+            out_lang["audio"] = {
+                "object": audio_obj,
+                "codec": str(audio_meta.get("codec") or "aac"),
+                "sample_rate": int(audio_meta.get("sample_rate") or 48000),
+                "channels": int(audio_meta.get("channels") or 1),
+                "duration_ms": int(audio_meta.get("duration_ms") or 0),
+            }
+            out_lang["subtitles_vtt"] = str(entry.get("subtitles_vtt") or "")
+            out_lang["timeline"] = list(entry.get("timeline") or [])
+
+        runtime_langs[lang] = out_lang
+
+    ordered_langs = list(runtime_langs.keys())
+    default_lang = (
+        default_lang_override.strip()
+        if default_lang_override
+        else str(raw.get("default_lang") or ordered_langs[0]).strip()
+    )
+    if default_lang not in runtime_langs:
+        raise ValueError(
+            f"--default-lang '{default_lang}' is not among imported languages: "
+            f"{', '.join(ordered_langs)}"
+        )
+
+    runtime_pack: dict[str, Any] = {
+        "schema_version": PACK_SCHEMA_VERSION,
+        "pack_format": PACK_FORMAT,
+        "id": name,
+        "default_lang": default_lang,
+        "slide_format": slide_format,
+        "aspect_ratio": str(raw.get("aspect_ratio") or "16:9").strip(),
+        "width": int(raw.get("width") or 0),
+        "height": int(raw.get("height") or 0),
+        "themes": themes,
+        "langs": runtime_langs,
+    }
+    return name, runtime_pack, uploads
+
+
+def _load_from_bundle_dirs(
+    bundle_dirs: list[Path],
+    *,
+    name_override: str | None,
+    default_lang_override: str | None,
+) -> tuple[str, dict[str, Any], dict[str, Path]]:
+    resolved_dirs = [p.resolve() for p in bundle_dirs]
+    manifests: list[dict[str, Any]] = []
+    for d in resolved_dirs:
+        mf_path = d / "slidecast.json"
+        if not mf_path.is_file():
+            raise ValueError(f"Missing slidecast.json in bundle directory: {d}")
+        try:
+            data = json.loads(mf_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON in {mf_path}: {exc}") from exc
+        if not isinstance(data, dict) or data.get("schema_version") != PACK_SCHEMA_VERSION:
+            raise ValueError(
+                f"{mf_path}: expected schema_version={PACK_SCHEMA_VERSION}"
+            )
+        manifests.append(data)
+
+    first_id = str(manifests[0].get("id") or resolved_dirs[0].name).strip()
+    if name_override is not None:
+        name = validate_flat_name(name_override)
+    else:
+        candidate = first_id
+        if len(resolved_dirs) > 1:
+            stripped = TRAILING_LANG_RE.sub("", candidate)
+            if stripped:
+                candidate = stripped
+        name = validate_flat_name(candidate)
+
+    base_format = str(manifests[0].get("slide_format") or "").strip().lower()
+    if base_format not in {"svg", "webp"}:
+        raise ValueError(f"{resolved_dirs[0].name}: unsupported slide_format={base_format!r}")
+    base_themes_raw = manifests[0].get("themes")
+    if not isinstance(base_themes_raw, list) or not base_themes_raw:
+        raise ValueError(f"{resolved_dirs[0].name}: missing 'themes' list")
+    base_themes = [str(t).strip() for t in base_themes_raw]
+    base_theme_set = set(base_themes)
+    base_aspect = str(manifests[0].get("aspect_ratio") or "16:9").strip()
+    base_width = int(manifests[0].get("width") or 0)
+    base_height = int(manifests[0].get("height") or 0)
+
+    uploads: dict[str, Path] = {}
+    runtime_langs: dict[str, dict[str, Any]] = {}
+    base_slide_ids: list[str] | None = None
+    seen_langs_lower: set[str] = set()
+
+    for bdir, mf in zip(resolved_dirs, manifests):
+        lang = validate_lang_code(mf.get("lang", ""), bdir.name)
+        if lang.lower() in seen_langs_lower:
+            raise ValueError(f"Duplicate language '{lang}' in {bdir.name}")
+        seen_langs_lower.add(lang.lower())
+
+        fmt = str(mf.get("slide_format") or "").strip().lower()
+        if fmt != base_format:
+            raise ValueError(f"Mixed slide_format: '{base_format}' vs '{fmt}' in {bdir.name}")
+        themes = [str(t).strip() for t in (mf.get("themes") or [])]
+        if set(themes) != base_theme_set:
+            raise ValueError(f"Theme mismatch in {bdir.name}: {themes} vs {base_themes}")
+
+        slides = mf.get("slides")
+        if not isinstance(slides, list) or not slides:
+            raise ValueError(f"{bdir.name}: missing non-empty 'slides'")
+        slide_ids = [str(s.get("id") or "").strip() for s in slides]
+        if any(not sid for sid in slide_ids) or len(set(slide_ids)) != len(slide_ids):
+            raise ValueError(f"{bdir.name}: slides must have unique non-empty 'id' values")
+        if base_slide_ids is None:
+            base_slide_ids = slide_ids
+        elif slide_ids != base_slide_ids:
+            raise ValueError(
+                f"Slide ID parity mismatch in {bdir.name} ({lang}): "
+                f"expected {base_slide_ids}, got {slide_ids}"
+            )
+
+        out_slides: list[dict[str, Any]] = []
+        for idx, slide in enumerate(slides, start=1):
+            files_map = slide.get("files")
+            if not isinstance(files_map, dict):
+                raise ValueError(f"{bdir.name}: slide '{slide['id']}' missing 'files'")
+            out_slide: dict[str, Any] = {
+                "id": str(slide["id"]).strip(),
+                "index": int(slide.get("index") or idx),
+                "heading": str(slide.get("heading") or ""),
+                "chapter_index": int(slide.get("chapter_index") or 0),
+                "notes": str(slide.get("notes") or ""),
+            }
+            for th in base_themes:
+                src_file = require_contained_file(
+                    bdir, files_map.get(th, ""), f"slide '{slide['id']}' ({th})"
+                )
+                if base_format == "svg":
+                    out_slide[th] = _validate_svg_text(
+                        src_file.read_text(encoding="utf-8"),
+                        f"{bdir.name} ({slide['id']}/{th})",
+                    )
+                else:
+                    digest = sha256_file(src_file)
+                    ext = src_file.suffix.lower() or ".webp"
+                    obj_key = f"{digest}{ext}"
+                    uploads[obj_key] = src_file
+                    out_slide[th] = obj_key
+            out_slides.append(out_slide)
+
+        mode = str(mf.get("mode") or "deck").strip().lower()
+        if mode not in {"deck", "deepdive"}:
+            raise ValueError(f"{bdir.name}: unsupported mode={mode!r}")
+
+        out_lang: dict[str, Any] = {
+            "mode": mode,
+            "title": str(mf.get("title") or ""),
+            "subtitle": str(mf.get("subtitle") or ""),
+            "slides": out_slides,
+            "chapters": list(mf.get("chapters") or []),
+        }
+        if mode == "deepdive":
+            audio_meta = mf.get("audio")
+            if not isinstance(audio_meta, dict):
+                raise ValueError(f"{bdir.name}: deepdive bundle missing 'audio'")
+            audio_src = require_contained_file(bdir, audio_meta.get("file", ""), "audio")
+            audio_sha = sha256_file(audio_src)
+            audio_ext = audio_src.suffix.lower() or ".m4a"
+            audio_obj = f"{audio_sha}{audio_ext}"
+            uploads[audio_obj] = audio_src
+            out_lang["audio"] = {
+                "object": audio_obj,
+                "codec": str(audio_meta.get("codec") or "aac"),
+                "sample_rate": int(audio_meta.get("sample_rate") or 48000),
+                "channels": int(audio_meta.get("channels") or 1),
+                "duration_ms": int(audio_meta.get("duration_ms") or 0),
+            }
+            sub_meta = mf.get("subtitles")
+            if isinstance(sub_meta, dict) and sub_meta.get("file"):
+                sub_src = require_contained_file(bdir, sub_meta.get("file", ""), "subtitles")
+                out_lang["subtitles_vtt"] = sub_src.read_text(encoding="utf-8")
+            else:
+                out_lang["subtitles_vtt"] = ""
+            out_lang["timeline"] = list(mf.get("timeline") or [])
+
+        runtime_langs[lang] = out_lang
+
+    ordered_langs = list(runtime_langs.keys())
+    default_lang = (
+        default_lang_override.strip() if default_lang_override else ordered_langs[0]
+    )
+    if default_lang not in runtime_langs:
+        raise ValueError(
+            f"--default-lang '{default_lang}' is not among imported languages: "
+            f"{', '.join(ordered_langs)}"
+        )
+
+    runtime_pack: dict[str, Any] = {
+        "schema_version": PACK_SCHEMA_VERSION,
+        "pack_format": PACK_FORMAT,
+        "id": name,
+        "default_lang": default_lang,
+        "slide_format": base_format,
+        "aspect_ratio": base_aspect,
+        "width": base_width,
+        "height": base_height,
+        "themes": base_themes,
+        "langs": runtime_langs,
+    }
+    return name, runtime_pack, uploads
+
+
+def import_slidecast(
+    inputs: list[Path],
+    *,
+    slidecast_dir: Path = SLIDECAST_DIR,
+    name: str | None = None,
+    default_lang: str | None = None,
+    caption: bool = True,
+    dry_run: bool = False,
+    no_upload: bool = False,
+    remote: str = R2_REMOTE,
+) -> ImportResult:
+    if not inputs:
+        raise ValueError("Provide a packed .slidecast.json file or 1-3 bundle directories")
+
+    resolved = [p.resolve() for p in inputs]
+    if len(resolved) == 1 and resolved[0].is_file():
+        pack_name, runtime_pack, uploads = _load_from_packed_json(
+            resolved[0],
+            name_override=name,
+            default_lang_override=default_lang,
+        )
+    elif all(p.is_dir() for p in resolved):
+        pack_name, runtime_pack, uploads = _load_from_bundle_dirs(
+            resolved,
+            name_override=name,
+            default_lang_override=default_lang,
+        )
+    else:
+        raise ValueError(
+            "Pass either a single packed .slidecast.json file OR one or more bundle directories"
+        )
+
+    uploaded_objects: list[str] = []
+    skipped_objects: list[str] = []
+    for obj_key, src_path in sorted(uploads.items()):
+        if no_upload:
+            skipped_objects.append(obj_key)
+            continue
+        did_upload = upload_to_r2(src_path, obj_key, remote=remote, dry_run=dry_run)
+        if did_upload:
+            uploaded_objects.append(obj_key)
+        else:
+            skipped_objects.append(obj_key)
+
+    pack_filename = f"{pack_name}.json"
+    toml_path = slidecast_dir / f"{pack_name}.toml"
+    json_path = slidecast_dir / pack_filename
+
+    pack_json = json.dumps(runtime_pack, indent=2, ensure_ascii=False) + "\n"
+    toml_text = render_catalog_toml(
+        name=pack_name,
+        pack_filename=pack_filename,
+        runtime_pack=runtime_pack,
+        caption=caption,
+    )
+
+    warnings: list[str] = []
+    raw_bytes = len(pack_json.encode("utf-8"))
+    if raw_bytes > SIZE_WARN_BYTES:
+        warnings.append(
+            f"{json_path.name} is {raw_bytes / (1024 * 1024):.1f} MB raw (> 3.0 MB); "
+            "consider Marp WebP in R2 for very large decks"
+        )
+
+    if not dry_run:
+        atomic_write_text(json_path, pack_json)
+        atomic_write_text(toml_path, toml_text)
+
+    first_lang = next(iter(runtime_pack["langs"].values()))
+    return ImportResult(
+        name=pack_name,
+        toml_path=toml_path,
+        json_path=json_path,
+        slide_format=runtime_pack["slide_format"],
+        default_lang=runtime_pack["default_lang"],
+        langs=tuple(runtime_pack["langs"].keys()),
+        slide_count=len(first_lang["slides"]),
+        uploaded_objects=tuple(uploaded_objects),
+        skipped_objects=tuple(skipped_objects),
+        warnings=tuple(warnings),
+    )
+
+
+def check_r2_cors(
+    *,
+    probe_url: str = PUBLIC_BASE_URL,
+    origin: str = DEFAULT_ORIGIN,
+    timeout: int = CORS_TIMEOUT,
+) -> tuple[bool, str]:
+    """Send an HTTP OPTIONS preflight request to verify Cloudflare R2 CORS headers."""
+    req = urllib.request.Request(
+        probe_url,
+        method="OPTIONS",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Range",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = resp.status
+            headers = {k.lower(): v for k, v in resp.headers.items()}
+    except urllib.error.HTTPError as err:
+        status = err.code
+        headers = {k.lower(): v for k, v in err.headers.items()}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, f"Network error reaching {probe_url}: {exc}"
+
+    allow_origin = headers.get("access-control-allow-origin", "")
+    allow_methods = headers.get("access-control-allow-methods", "")
+    if allow_origin not in {origin, "*"}:
+        return (
+            False,
+            f"CORS preflight failed (HTTP {status}): Access-Control-Allow-Origin={allow_origin!r} "
+            f"(expected {origin!r} or '*'). Apply {CORS_TEMPLATE_PATH.relative_to(REPO_ROOT)} "
+            "in Cloudflare R2 bucket Settings -> CORS Policy.",
+        )
+    if "GET" not in allow_methods.upper():
+        return (
+            False,
+            f"CORS preflight failed (HTTP {status}): Access-Control-Allow-Methods={allow_methods!r} "
+            "(expected GET).",
+        )
+    return (
+        True,
+        f"CORS OK (HTTP {status}): origin={allow_origin}, methods={allow_methods}",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Import a packed .slidecast.json file or 1-3 agentic slidecast bundle directories "
+            "into slidecast/<name>.toml + slidecast/<name>.json and upload binaries to R2."
+        )
+    )
+    parser.add_argument(
+        "inputs",
+        nargs="*",
+        help="Path to one packed .slidecast.json file OR 1-3 agentic slidecast bundle directories",
+    )
+    parser.add_argument("--name", default=None, help="Flat catalog name under slidecast/ (default: pack id)")
+    parser.add_argument("--default-lang", default=None, help="Fallback language code (default: pack default_lang)")
+    parser.add_argument("--caption", dest="caption", action="store_true", default=True, help="Render figcaption by default")
+    parser.add_argument("--no-caption", dest="caption", action="store_false", help="Hide figcaption by default")
+    parser.add_argument("--dry-run", action="store_true", help="Validate without uploading or writing files")
+    parser.add_argument("--no-upload", action="store_true", help="Write catalog files without uploading to R2")
+    parser.add_argument("--slidecast-dir", default=str(SLIDECAST_DIR), help="Target slidecast catalog directory")
+    parser.add_argument("--check-cors", action="store_true", help="Verify R2 CORS preflight headers and exit")
+    parser.add_argument("--probe-url", default=PUBLIC_BASE_URL, help="URL to probe with --check-cors")
+    parser.add_argument("--origin", default=DEFAULT_ORIGIN, help="Origin header for --check-cors")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.check_cors:
+        ok, msg = check_r2_cors(probe_url=args.probe_url, origin=args.origin)
+        print(f"[{'ok' if ok else 'error'}] {msg}", file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if not args.inputs:
+        parser.error("Provide a .slidecast.json file, 1-3 bundle directories, or --check-cors")
+
+    try:
+        res = import_slidecast(
+            [Path(p) for p in args.inputs],
+            slidecast_dir=Path(args.slidecast_dir),
+            name=args.name,
+            default_lang=args.default_lang,
+            caption=args.caption,
+            dry_run=args.dry_run,
+            no_upload=args.no_upload,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"[error] {exc}", file=sys.stderr)
+        return 1
+
+    for warn in res.warnings:
+        print(f"  [warn] {warn}")
+    prefix = "[dry-run] " if args.dry_run else "[ok] "
+    print(
+        f"{prefix}Imported slidecast '{res.name}' ({res.slide_format}, "
+        f"{res.slide_count} slide(s), langs={','.join(res.langs)}, default={res.default_lang})"
+    )
+    print(f"  TOML: {res.toml_path}")
+    print(f"  JSON: {res.json_path}")
+    if res.uploaded_objects or res.skipped_objects:
+        print(
+            f"  R2:   {len(res.uploaded_objects)} uploaded, "
+            f"{len(res.skipped_objects)} skipped/existing"
+        )
+    print(f"  Markdown: ![Caption](slidecast:{res.name})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
