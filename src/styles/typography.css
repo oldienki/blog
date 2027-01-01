@@ -117,6 +117,35 @@
       }
     }
 
+    .slidecast-wrapper {
+      @apply my-7 flex flex-col items-center;
+
+      sysnotes-player {
+        @apply block w-full;
+      }
+
+      .slidecast-cover {
+        @apply border-border overflow-hidden rounded border;
+      }
+
+      .slidecast-cover svg,
+      .slidecast-cover img {
+        @apply m-0 block h-auto w-full border-0;
+      }
+
+      .slidecast-cover-light {
+        display: block;
+      }
+
+      .slidecast-cover-dark {
+        display: none;
+      }
+
+      figcaption {
+        @apply mt-2 text-center text-sm;
+      }
+    }
+
     code {
       @apply bg-muted/75 text-foreground rounded p-1 wrap-break-word before:content-none after:content-none;
     }
@@ -158,6 +187,16 @@
 
     .diagram-dark {
       display: contents;
+    }
+  }
+
+  html[data-theme="dark"] .app-prose .slidecast-wrapper {
+    .slidecast-cover-light {
+      display: none;
+    }
+
+    .slidecast-cover-dark {
+      display: block;
     }
   }
 

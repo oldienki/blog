@@ -18,6 +18,8 @@ import { transformerFileName } from "./src/utils/transformers/fileName";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
 import { rehypeMedia } from "./src/utils/rehypeMedia";
 import { rehypeDiagram } from "./src/utils/rehypeDiagram";
+import { rehypeSlidecast } from "./src/utils/rehypeSlidecast";
+import { slidecastIntegration } from "./src/utils/slidecastIntegration";
 import {
   inlineTocDeprecation,
   rehypeInlineToc,
@@ -35,6 +37,7 @@ export default defineConfig({
     }),
     inlineTocDeprecation(),
     autoPubDatetime(),
+    slidecastIntegration(),
   ],
   i18n: {
     locales: ["en", "ru", "es"],
@@ -56,6 +59,7 @@ export default defineConfig({
         rehypeTableWrapper,
         [rehypeMedia, { baseUrl: config.site.mediaBaseUrl }],
         rehypeDiagram,
+        [rehypeSlidecast, { mediaBaseUrl: config.site.mediaBaseUrl }],
       ],
     }),
     shikiConfig: {
