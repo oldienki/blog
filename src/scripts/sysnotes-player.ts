@@ -76,6 +76,8 @@ interface PlayerLabels {
   subtitles: string;
   transcript: string;
   notes: string;
+  presentation: string;
+  exitPresentation: string;
   fullscreen: string;
   exitFullscreen: string;
   language: string;
@@ -94,6 +96,8 @@ const LABELS: Record<string, PlayerLabels> = {
     subtitles: "Toggle subtitles",
     transcript: "Transcript",
     notes: "Notes",
+    presentation: "Presentation mode",
+    exitPresentation: "Exit presentation mode",
     fullscreen: "Fullscreen",
     exitFullscreen: "Exit fullscreen",
     language: "Slidecast language",
@@ -110,6 +114,8 @@ const LABELS: Record<string, PlayerLabels> = {
     subtitles: "Субтитры",
     transcript: "Диалог",
     notes: "Заметки",
+    presentation: "Режим презентации",
+    exitPresentation: "Выйти из режима презентации",
     fullscreen: "Во весь экран",
     exitFullscreen: "Выйти из полноэкранного режима",
     language: "Язык презентации",
@@ -126,6 +132,8 @@ const LABELS: Record<string, PlayerLabels> = {
     subtitles: "Subtítulos",
     transcript: "Diálogo",
     notes: "Notas",
+    presentation: "Modo presentación",
+    exitPresentation: "Salir del modo presentación",
     fullscreen: "Pantalla completa",
     exitFullscreen: "Salir de pantalla completa",
     language: "Idioma de la presentación",
@@ -133,6 +141,21 @@ const LABELS: Record<string, PlayerLabels> = {
     loadError: "No se pudo cargar la presentación.",
   },
 };
+
+const ICON_PLAY =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+const ICON_PAUSE =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const ICON_TRANSCRIPT =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h6"/></svg>';
+const ICON_NOTES =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="15 3 15 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>';
+const ICON_PRESENTATION =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+const ICON_FULLSCREEN =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+const ICON_EXIT_FULLSCREEN =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 const RATE_STORAGE_KEY = "sysnotes-player-rate";
@@ -243,15 +266,22 @@ const SHADOW_TEMPLATE = `
     font-family: var(--font-app, ui-monospace, monospace);
   }
   :host(:fullscreen),
-  :host([data-pseudo-fs]) {
+  :host([data-pseudo-fs]),
+  :host([data-presentation]) {
     background: var(--background, #fdfdfd);
     width: 100vw;
     height: 100dvh;
-    padding: 1rem;
+    padding: 0.75rem 1rem;
     display: flex !important;
     flex-direction: column;
     justify-content: center;
     align-items: center;
+    overflow-y: auto;
+  }
+  :host([data-presentation]) {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
   }
   :host([data-pseudo-fs]) {
     position: fixed;
@@ -262,7 +292,8 @@ const SHADOW_TEMPLATE = `
     width: 100%;
   }
   :host(:fullscreen) .fs-shell,
-  :host([data-pseudo-fs]) .fs-shell {
+  :host([data-pseudo-fs]) .fs-shell,
+  :host([data-presentation]) .fs-shell {
     width: 100%;
     height: 100%;
     display: flex;
@@ -271,9 +302,18 @@ const SHADOW_TEMPLATE = `
     align-items: center;
   }
   :host(:fullscreen) .player,
-  :host([data-pseudo-fs]) .player {
+  :host([data-pseudo-fs]) .player,
+  :host([data-presentation]) .player {
     width: min(100%, calc((100dvh - 110px) * 16 / 9));
+    max-height: 100%;
     margin: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  :host([data-presentation]) .notes-drawer,
+  :host([data-presentation]) .transcript-drawer {
+    max-height: 22dvh;
+    overflow-y: auto;
   }
   .player {
     border: 1px solid var(--border, #ece9e9);
@@ -406,7 +446,8 @@ const SHADOW_TEMPLATE = `
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   }
   :host(:fullscreen) .sub-overlay.visible,
-  :host([data-pseudo-fs]) .sub-overlay.visible {
+  :host([data-pseudo-fs]) .sub-overlay.visible,
+  :host([data-presentation]) .sub-overlay.visible {
     display: block;
   }
   .progress-row {
@@ -469,6 +510,20 @@ const SHADOW_TEMPLATE = `
     padding: 0.2rem 0.5rem;
     border-radius: 4px;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    min-height: 26px;
+  }
+  .btn-icon {
+    width: 28px;
+    height: 26px;
+    padding: 0;
+  }
+  .btn-icon svg {
+    display: block;
+    pointer-events: none;
   }
   .btn:hover:not(:disabled) {
     border-color: var(--accent, #006cac);
@@ -528,6 +583,7 @@ const SHADOW_TEMPLATE = `
   }
   :host(:fullscreen) .sub-drawer,
   :host([data-pseudo-fs]) .sub-drawer,
+  :host([data-presentation]) .sub-drawer,
   :host(:fullscreen) .transcript-drawer,
   :host([data-pseudo-fs]) .transcript-drawer {
     display: none !important;
@@ -666,7 +722,7 @@ const SHADOW_TEMPLATE = `
     <span class="time-dur">00:00</span>
   </div>
   <div class="controls">
-    <button type="button" class="btn btn-play hidden">Play</button>
+    <button type="button" class="btn btn-icon btn-play hidden" aria-label="Play">${ICON_PLAY}</button>
     <button type="button" class="btn btn-prev">&larr;</button>
     <span class="counter">1 / 1</span>
     <button type="button" class="btn btn-next">&rarr;</button>
@@ -675,9 +731,10 @@ const SHADOW_TEMPLATE = `
     <div class="lang-group hidden" role="group"></div>
     <button type="button" class="btn btn-speed hidden">1x</button>
     <button type="button" class="btn btn-cc hidden" aria-pressed="false">CC</button>
-    <button type="button" class="btn btn-transcript hidden" aria-pressed="false">Transcript</button>
-    <button type="button" class="btn btn-notes" aria-pressed="false">Notes</button>
-    <button type="button" class="btn btn-fs">Fullscreen</button>
+    <button type="button" class="btn btn-icon btn-transcript hidden" aria-pressed="false" aria-label="Transcript">${ICON_TRANSCRIPT}</button>
+    <button type="button" class="btn btn-icon btn-notes" aria-pressed="false" aria-label="Notes">${ICON_NOTES}</button>
+    <button type="button" class="btn btn-icon btn-pres" aria-pressed="false" aria-label="Presentation mode">${ICON_PRESENTATION}</button>
+    <button type="button" class="btn btn-icon btn-fs" aria-pressed="false" aria-label="Fullscreen">${ICON_FULLSCREEN}</button>
   </div>
   <div class="sub-drawer" aria-live="polite"></div>
   <div class="transcript-drawer" role="region" aria-label="Transcript"></div>
@@ -726,6 +783,7 @@ export class SysNotesPlayer extends HTMLElement {
   private btnCc!: HTMLButtonElement;
   private btnTranscript!: HTMLButtonElement;
   private btnNotes!: HTMLButtonElement;
+  private btnPres!: HTMLButtonElement;
   private btnFs!: HTMLButtonElement;
   private audioEl!: HTMLAudioElement;
 
@@ -741,22 +799,62 @@ export class SysNotesPlayer extends HTMLElement {
   };
 
   private pseudoFs = false;
+  private presentationMode = false;
 
-  private readonly onPseudoFsKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key === "Escape" && this.pseudoFs) {
-      ev.preventDefault();
-      this.setPseudoFullscreen(false);
+  private readonly onOverlayKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      if (this.pseudoFs) {
+        ev.preventDefault();
+        this.setPseudoFullscreen(false);
+      } else if (this.presentationMode) {
+        ev.preventDefault();
+        this.setPresentationMode(false);
+      }
     }
   };
+
+  private syncBodyScrollLock(): void {
+    const locked = this.pseudoFs || this.presentationMode;
+    document.documentElement.style.overflow = locked ? "hidden" : "";
+    if (locked) {
+      window.addEventListener("keydown", this.onOverlayKeyDown);
+    } else {
+      window.removeEventListener("keydown", this.onOverlayKeyDown);
+    }
+  }
 
   private isFullscreenActive(): boolean {
     return document.fullscreenElement === this || this.pseudoFs;
   }
 
+  private syncPresentationButton(): void {
+    const t = this.labels();
+    const label = this.presentationMode ? t.exitPresentation : t.presentation;
+    this.btnPres.innerHTML = ICON_PRESENTATION;
+    this.btnPres.setAttribute("aria-label", label);
+    this.btnPres.title = label;
+    this.btnPres.setAttribute("aria-pressed", String(this.presentationMode));
+  }
+
+  private setPresentationMode(active: boolean): void {
+    if (this.presentationMode === active) return;
+    this.presentationMode = active;
+    if (active) {
+      this.setAttribute("data-presentation", "");
+    } else {
+      this.removeAttribute("data-presentation");
+    }
+    this.syncBodyScrollLock();
+    this.syncPresentationButton();
+  }
+
   private syncFullscreenButton(): void {
     const isFs = this.isFullscreenActive();
     const t = this.labels();
-    this.btnFs.textContent = isFs ? t.exitFullscreen : t.fullscreen;
+    const label = isFs ? t.exitFullscreen : t.fullscreen;
+    this.btnFs.innerHTML = isFs ? ICON_EXIT_FULLSCREEN : ICON_FULLSCREEN;
+    this.btnFs.setAttribute("aria-label", label);
+    this.btnFs.title = label;
     this.btnFs.setAttribute("aria-pressed", String(isFs));
   }
 
@@ -765,13 +863,10 @@ export class SysNotesPlayer extends HTMLElement {
     this.pseudoFs = active;
     if (active) {
       this.setAttribute("data-pseudo-fs", "");
-      document.documentElement.style.overflow = "hidden";
-      window.addEventListener("keydown", this.onPseudoFsKeyDown);
     } else {
       this.removeAttribute("data-pseudo-fs");
-      document.documentElement.style.overflow = "";
-      window.removeEventListener("keydown", this.onPseudoFsKeyDown);
     }
+    this.syncBodyScrollLock();
     this.syncFullscreenButton();
   }
 
@@ -811,6 +906,7 @@ export class SysNotesPlayer extends HTMLElement {
     this.btnCc = q<HTMLButtonElement>(".btn-cc");
     this.btnTranscript = q<HTMLButtonElement>(".btn-transcript");
     this.btnNotes = q<HTMLButtonElement>(".btn-notes");
+    this.btnPres = q<HTMLButtonElement>(".btn-pres");
     this.btnFs = q<HTMLButtonElement>(".btn-fs");
     this.audioEl = q<HTMLAudioElement>("audio");
   }
@@ -884,6 +980,9 @@ export class SysNotesPlayer extends HTMLElement {
     if (this.pseudoFs) {
       this.setPseudoFullscreen(false);
     }
+    if (this.presentationMode) {
+      this.setPresentationMode(false);
+    }
   }
 
   private labels(): PlayerLabels {
@@ -892,27 +991,33 @@ export class SysNotesPlayer extends HTMLElement {
 
   private updatePlayButtonLabel(): void {
     const t = this.labels();
-    if (this.playing) {
-      this.btnPlay.textContent = `❚❚ ${t.pause}`;
-      return;
-    }
-    const durMs = this.activeLangData()?.audio?.duration_ms ?? 0;
-    this.btnPlay.textContent =
-      durMs > 0 ? `▶ ${t.play} · ${formatTime(durMs)}` : `▶ ${t.play}`;
+    const label = this.playing ? t.pause : t.play;
+    this.btnPlay.innerHTML = this.playing ? ICON_PAUSE : ICON_PLAY;
+    this.btnPlay.setAttribute("aria-label", label);
+    this.btnPlay.title = label;
   }
 
   private applyLocalizedLabels(): void {
     const t = this.labels();
     this.updatePlayButtonLabel();
     this.btnPrev.setAttribute("aria-label", t.prevSlide);
+    this.btnPrev.title = t.prevSlide;
     this.btnNext.setAttribute("aria-label", t.nextSlide);
+    this.btnNext.title = t.nextSlide;
     this.chaptersEl.setAttribute("aria-label", t.chapters);
     this.langGroupEl.setAttribute("aria-label", t.language);
     this.btnSpeed.setAttribute("aria-label", t.speed);
+    this.btnSpeed.title = t.speed;
     this.btnCc.setAttribute("aria-label", t.subtitles);
-    this.btnTranscript.textContent = t.transcript;
+    this.btnCc.title = t.subtitles;
+    this.btnTranscript.innerHTML = ICON_TRANSCRIPT;
+    this.btnTranscript.setAttribute("aria-label", t.transcript);
+    this.btnTranscript.title = t.transcript;
     this.transcriptDrawer.setAttribute("aria-label", t.transcript);
-    this.btnNotes.textContent = t.notes;
+    this.btnNotes.innerHTML = ICON_NOTES;
+    this.btnNotes.setAttribute("aria-label", t.notes);
+    this.btnNotes.title = t.notes;
+    this.syncPresentationButton();
     this.syncFullscreenButton();
   }
 
@@ -965,6 +1070,16 @@ export class SysNotesPlayer extends HTMLElement {
     this.btnNotes.addEventListener("click", () => {
       this.notesOpen = !this.notesOpen;
       this.renderSlide();
+    });
+
+    this.btnPres.addEventListener("click", () => {
+      if (document.fullscreenElement === this) {
+        void document.exitFullscreen?.().catch(() => {});
+      }
+      if (this.pseudoFs) {
+        this.setPseudoFullscreen(false);
+      }
+      this.setPresentationMode(!this.presentationMode);
     });
 
     this.btnFs.addEventListener("click", () => {
@@ -1066,10 +1181,11 @@ export class SysNotesPlayer extends HTMLElement {
           this.btnCc.click();
         }
       } else if (e.key.toLowerCase() === "n") {
-        if (!this.btnNotes.disabled) {
-          e.preventDefault();
-          this.btnNotes.click();
-        }
+        e.preventDefault();
+        this.btnNotes.click();
+      } else if (e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        this.btnPres.click();
       } else if (e.key.toLowerCase() === "f") {
         e.preventDefault();
         this.btnFs.click();
@@ -1425,11 +1541,8 @@ export class SysNotesPlayer extends HTMLElement {
     this.btnNext.disabled = this.slideIndex >= data.slides.length - 1;
 
     const notes = (slide.notes || "").trim();
-    this.btnNotes.disabled = !notes;
-    this.btnNotes.setAttribute(
-      "aria-pressed",
-      String(this.notesOpen && Boolean(notes))
-    );
+    this.btnNotes.disabled = false;
+    this.btnNotes.setAttribute("aria-pressed", String(this.notesOpen));
     if (this.notesOpen && notes) {
       this.notesDrawer.textContent = notes;
       this.notesDrawer.classList.add("visible");
