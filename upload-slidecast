@@ -254,6 +254,25 @@ def _validate_html_text(html_text: str, label: str) -> str:
     return html_text
 
 
+def _normalize_speakers(raw_speakers: Any, source_label: str) -> list[dict[str, str]]:
+    if raw_speakers is None:
+        return []
+    if not isinstance(raw_speakers, list):
+        raise ValueError(f"{source_label}: 'speakers' must be a list of objects")
+    normalized: list[dict[str, str]] = []
+    for idx, item in enumerate(raw_speakers):
+        if not isinstance(item, dict):
+            raise ValueError(f"{source_label}: speakers[{idx}] must be an object")
+        name = item.get("name")
+        role = item.get("role", "")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{source_label}: speakers[{idx}].name must be a non-empty string")
+        if role is not None and not isinstance(role, str):
+            raise ValueError(f"{source_label}: speakers[{idx}].role must be a string")
+        normalized.append({"name": name.strip(), "role": (role or "").strip()})
+    return normalized
+
+
 def _load_from_packed_json(
     pack_path: Path,
     *,
@@ -365,6 +384,9 @@ def _load_from_packed_json(
             "slides": out_slides,
             "chapters": list(entry.get("chapters") or []),
         }
+        speakers_norm = _normalize_speakers(entry.get("speakers"), f"{pack_path.name} ({lang})")
+        if speakers_norm:
+            out_lang["speakers"] = speakers_norm
 
         if mode == "deepdive":
             audio_meta = entry.get("audio")
@@ -543,6 +565,9 @@ def _load_from_bundle_dirs(
             "slides": out_slides,
             "chapters": list(mf.get("chapters") or []),
         }
+        speakers_norm = _normalize_speakers(mf.get("speakers"), bdir.name)
+        if speakers_norm:
+            out_lang["speakers"] = speakers_norm
         if mode == "deepdive":
             audio_meta = mf.get("audio")
             if not isinstance(audio_meta, dict):

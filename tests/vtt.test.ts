@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   findActiveCue,
+  findActiveCueIndex,
   mapTimelinePosition,
   parseVtt,
   parseVttTimestamp,
@@ -40,6 +41,16 @@ describe("WebVTT parser and timeline alignment helpers", () => {
       assert.equal(findActiveCue(cues, 1200)?.speaker, "Alex");
       assert.equal(findActiveCue(cues, 3800), null);
       assert.equal(findActiveCue(cues, 5000)?.speaker, "Maya");
+      assert.equal(findActiveCueIndex(cues, 9750), 1);
+      assert.equal(findActiveCueIndex(cues, 9999), -1);
+
+      // Adjacent boundary: exact endMs of cue 0 == startMs of cue 1 selects cue 1
+      const adjacent = parseVtt(
+        "WEBVTT\n\n00:00.000 --> 00:02.000\n<v Alex>One\n\n00:02.000 --> 00:04.000\n<v Maya>Two\n\n00:04.000 --> 00:06.000\n<v Sam>Three\n"
+      );
+      assert.equal(findActiveCueIndex(adjacent, 2000), 1);
+      assert.equal(findActiveCue(adjacent, 4000)?.speaker, "Sam");
+      assert.equal(findActiveCue(adjacent, 6000)?.speaker, "Sam");
     });
 
     it("maps mid-playback language switch by active slide_id and proportional offset", () => {

@@ -149,6 +149,11 @@ class TestUploadSlidecast(unittest.TestCase):
                         "mode": "deepdive",
                         "title": "Шина UART",
                         "subtitle": "",
+                        "speakers": [
+                            {"name": "Alex", "role": "Host"},
+                            {"name": "Maya", "role": "Architect"},
+                            {"name": "Sam", "role": "Skeptic"},
+                        ],
                         "audio": {
                             "file": "uart.ru.m4a",
                             "sha256": audio_sha,
@@ -219,6 +224,8 @@ class TestUploadSlidecast(unittest.TestCase):
             json_data = json.loads((out_dir / "uart.json").read_text(encoding="utf-8"))
             self.assertEqual(json_data["langs"]["ru"]["audio"]["object"], f"{audio_sha}.m4a")
             self.assertNotIn("file", json_data["langs"]["ru"]["audio"])
+            self.assertEqual(len(json_data["langs"]["ru"]["speakers"]), 3)
+            self.assertEqual(json_data["langs"]["ru"]["speakers"][2]["role"], "Skeptic")
 
     def test_import_raw_agentic_webp_bundles_merges_and_deduplicates_r2(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -305,6 +312,14 @@ class TestUploadSlidecast(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "forbidden <script>"):
                 self.mod.import_slidecast([b_bad_html], slidecast_dir=root / "sc", no_upload=True)
+
+            b_bad_spk = make_raw_bundle(root / "bad-spk", bundle_id="badspk", lang="en", mode="deepdive")
+            mf_path = b_bad_spk / "slidecast.json"
+            mf_data = json.loads(mf_path.read_text(encoding="utf-8"))
+            mf_data["speakers"] = [{"name": "", "role": "Host"}]
+            mf_path.write_text(json.dumps(mf_data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "speakers\\[0\\]\\.name"):
+                self.mod.import_slidecast([b_bad_spk], slidecast_dir=root / "sc", no_upload=True)
 
             b1 = make_raw_bundle(root / "m1", bundle_id="m-ru", lang="ru", slide_ids=["title", "a#1"])
             b2 = make_raw_bundle(root / "m2", bundle_id="m-en", lang="en", slide_ids=["title", "b#1"])

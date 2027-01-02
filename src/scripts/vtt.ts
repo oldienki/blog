@@ -92,17 +92,31 @@ export function parseVtt(text: string): VttCue[] {
   return cues;
 }
 
+/**
+ * Find the index of the cue active at `ms`, or -1 when outside any cue interval.
+ * Uses half-open `[startMs, endMs)` intervals for adjacent cues (inclusive `endMs` on final cue).
+ */
+export function findActiveCueIndex(
+  cues: readonly VttCue[],
+  ms: number
+): number {
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i];
+    const isLast = i === cues.length - 1;
+    if (ms >= cue.startMs && (isLast ? ms <= cue.endMs : ms < cue.endMs)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /** Find the cue active at `ms`, or null when outside any cue interval. */
 export function findActiveCue(
   cues: readonly VttCue[],
   ms: number
 ): VttCue | null {
-  for (const cue of cues) {
-    if (ms >= cue.startMs && ms <= cue.endMs) {
-      return cue;
-    }
-  }
-  return null;
+  const idx = findActiveCueIndex(cues, ms);
+  return idx >= 0 ? cues[idx] : null;
 }
 
 /**
