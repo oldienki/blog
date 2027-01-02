@@ -24,8 +24,8 @@ has_subtitles = true
 [langs.ru]
 mode = "deepdive"
 slide_count = 8
-audio = "2ad181f0b5c67a42e6f47f89377c77cd9e77b51ff0be03dcefd2b4938c1cb5e7.m4a"
-duration_ms = 261940
+audio = "3be7af62abef4e778a9365cbb067563679c1677f08ed523f51a95397db4b2b36.m4a"
+duration_ms = 264460
 has_subtitles = true
 
 [langs.es]
