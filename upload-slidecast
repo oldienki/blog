@@ -54,7 +54,8 @@ class ImportResult:
     slide_count: int
     uploaded_objects: tuple[str, ...]
     skipped_objects: tuple[str, ...]
-    warnings: tuple[str, ...]
+    deleted_objects: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
 
 
 def validate_flat_name(name: str) -> str:
@@ -120,6 +121,7 @@ def atomic_write_text(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, path)
     except Exception:
         if tmp_path.exists():
@@ -169,6 +171,84 @@ def upload_to_r2(
         detail = (res.stderr or res.stdout or "").strip()
         raise RuntimeError(f"rclone copyto failed for {object_key}: {detail}")
     return True
+
+
+def delete_from_r2(
+    object_key: str,
+    *,
+    remote: str = R2_REMOTE,
+    dry_run: bool = False,
+    timeout: int = RCLONE_TIMEOUT,
+) -> bool:
+    """Delete `<remote>/<object_key>` if present. Returns True if deleted."""
+    cleaned = validate_flat_name(object_key)
+    target = f"{remote.rstrip('/')}/{cleaned}"
+    if dry_run:
+        return True
+    if not shutil.which("rclone"):
+        raise RuntimeError(
+            "rclone is not installed or not on PATH (pass --keep-old or --no-upload)"
+        )
+    if not remote_exists(target, timeout=timeout):
+        return False
+    res = subprocess.run(
+        ["rclone", "deletefile", target],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout or "").strip()
+        raise RuntimeError(f"rclone deletefile failed for {cleaned}: {detail}")
+    return True
+
+
+def _extract_pack_r2_objects(pack_data: dict[str, Any]) -> set[str]:
+    """Extract all flat R2 object keys (audio tracks and webp slides) referenced by a runtime pack."""
+    objs: set[str] = set()
+    if not isinstance(pack_data, dict):
+        return objs
+    slide_format = str(pack_data.get("slide_format") or "").strip().lower()
+    themes = [str(t).strip() for t in (pack_data.get("themes") or ["light", "dark"])]
+    langs = pack_data.get("langs")
+    if not isinstance(langs, dict):
+        return objs
+    for lang_entry in langs.values():
+        if not isinstance(lang_entry, dict):
+            continue
+        audio = lang_entry.get("audio")
+        if isinstance(audio, dict):
+            obj = str(audio.get("object") or "").strip()
+            if obj and FLAT_NAME_RE.match(obj) and ".." not in obj:
+                objs.add(obj)
+        if slide_format == "webp":
+            for slide in lang_entry.get("slides") or []:
+                if not isinstance(slide, dict):
+                    continue
+                for th in themes:
+                    val = str(slide.get(th) or "").strip()
+                    if val and FLAT_NAME_RE.match(val) and ".." not in val:
+                        objs.add(val)
+    return objs
+
+
+def _collect_other_slidecast_objects(slidecast_dir: Path, exclude_json: Path) -> set[str]:
+    """Collect R2 object keys still referenced by all other slidecast/*.json files."""
+    referenced: set[str] = set()
+    if not slidecast_dir.is_dir():
+        return referenced
+    exclude_resolved = exclude_json.resolve()
+    for sibling in sorted(slidecast_dir.glob("*.json")):
+        if sibling.resolve() == exclude_resolved:
+            continue
+        try:
+            data = json.loads(sibling.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        referenced.update(_extract_pack_r2_objects(data))
+    return referenced
 
 
 def format_toml_scalar(value: object) -> str:
@@ -628,6 +708,7 @@ def import_slidecast(
     caption: bool = True,
     dry_run: bool = False,
     no_upload: bool = False,
+    keep_old: bool = False,
     remote: str = R2_REMOTE,
 ) -> ImportResult:
     if not inputs:
@@ -667,6 +748,14 @@ def import_slidecast(
     toml_path = slidecast_dir / f"{pack_name}.toml"
     json_path = slidecast_dir / pack_filename
 
+    old_objects: set[str] = set()
+    if json_path.is_file():
+        try:
+            old_data = json.loads(json_path.read_text(encoding="utf-8"))
+            old_objects = _extract_pack_r2_objects(old_data)
+        except (OSError, json.JSONDecodeError):
+            old_objects = set()
+
     pack_json = json.dumps(runtime_pack, indent=2, ensure_ascii=False) + "\n"
     toml_text = render_catalog_toml(
         name=pack_name,
@@ -687,6 +776,19 @@ def import_slidecast(
         atomic_write_text(json_path, pack_json)
         atomic_write_text(toml_path, toml_text)
 
+    deleted_objects: list[str] = []
+    if old_objects and not keep_old and not no_upload:
+        new_objects = _extract_pack_r2_objects(runtime_pack)
+        other_objects = _collect_other_slidecast_objects(slidecast_dir, json_path)
+        stale_objects = sorted(old_objects - new_objects - other_objects)
+        for obj_key in stale_objects:
+            try:
+                did_delete = delete_from_r2(obj_key, remote=remote, dry_run=dry_run)
+                if did_delete:
+                    deleted_objects.append(obj_key)
+            except RuntimeError as exc:
+                warnings.append(f"Failed to delete stale R2 object {obj_key}: {exc}")
+
     first_lang = next(iter(runtime_pack["langs"].values()))
     return ImportResult(
         name=pack_name,
@@ -698,6 +800,7 @@ def import_slidecast(
         slide_count=len(first_lang["slides"]),
         uploaded_objects=tuple(uploaded_objects),
         skipped_objects=tuple(skipped_objects),
+        deleted_objects=tuple(deleted_objects),
         warnings=tuple(warnings),
     )
 
@@ -767,6 +870,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-caption", dest="caption", action="store_false", help="Hide figcaption by default")
     parser.add_argument("--dry-run", action="store_true", help="Validate without uploading or writing files")
     parser.add_argument("--no-upload", action="store_true", help="Write catalog files without uploading to R2")
+    parser.add_argument("--keep-old", action="store_true", help="Keep stale R2 audio/slide objects from previous version")
     parser.add_argument("--slidecast-dir", default=str(SLIDECAST_DIR), help="Target slidecast catalog directory")
     parser.add_argument("--check-cors", action="store_true", help="Verify R2 CORS preflight headers and exit")
     parser.add_argument("--probe-url", default=PUBLIC_BASE_URL, help="URL to probe with --check-cors")
@@ -795,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
             caption=args.caption,
             dry_run=args.dry_run,
             no_upload=args.no_upload,
+            keep_old=args.keep_old,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"[error] {exc}", file=sys.stderr)
@@ -809,10 +914,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"  TOML: {res.toml_path}")
     print(f"  JSON: {res.json_path}")
-    if res.uploaded_objects or res.skipped_objects:
+    if res.uploaded_objects or res.skipped_objects or res.deleted_objects:
         print(
             f"  R2:   {len(res.uploaded_objects)} uploaded, "
-            f"{len(res.skipped_objects)} skipped/existing"
+            f"{len(res.skipped_objects)} skipped/existing, "
+            f"{len(res.deleted_objects)} deleted"
         )
     print(f"  Markdown: ![Caption](slidecast:{res.name})")
     return 0

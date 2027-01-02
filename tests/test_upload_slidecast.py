@@ -266,6 +266,63 @@ class TestUploadSlidecast(unittest.TestCase):
             json_data = json.loads((out_dir / "web.json").read_text(encoding="utf-8"))
             self.assertIn("sc-slide", json_data["langs"]["ru"]["slides"][0]["light"])
 
+    def test_update_deletes_stale_r2_audio_while_preserving_shared_sibling_objects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out_dir = root / "slidecast"
+            old_ru = b"OLD-RU-AUDIO-V1"
+            old_en = b"SHARED-EN-AUDIO-V1"
+            new_ru = b"NEW-RU-AUDIO-V2"
+            old_ru_key = f"{hashlib.sha256(old_ru).hexdigest()}.m4a"
+            old_en_key = f"{hashlib.sha256(old_en).hexdigest()}.m4a"
+            new_ru_key = f"{hashlib.sha256(new_ru).hexdigest()}.m4a"
+
+            # Initial import with RU + EN audio
+            b_ru_v1 = make_raw_bundle(
+                root / "v1-ru", bundle_id="demo-ru", lang="ru", mode="deepdive", slide_format="html", audio_bytes=old_ru
+            )
+            b_en_v1 = make_raw_bundle(
+                root / "v1-en", bundle_id="demo-en", lang="en", mode="deepdive", slide_format="html", audio_bytes=old_en
+            )
+            # Sibling slidecast shares old_en_key so it must NOT be deleted when demo drops EN audio
+            b_other = make_raw_bundle(
+                root / "other-en", bundle_id="other-en", lang="en", mode="deepdive", slide_format="html", audio_bytes=old_en
+            )
+            with mock.patch.object(self.mod, "upload_to_r2", return_value=True):
+                self.mod.import_slidecast([b_ru_v1, b_en_v1], slidecast_dir=out_dir, name="demo")
+                self.mod.import_slidecast([b_other], slidecast_dir=out_dir, name="other")
+
+            # Re-import demo with updated RU audio and silent EN deck
+            b_ru_v2 = make_raw_bundle(
+                root / "v2-ru", bundle_id="demo-ru", lang="ru", mode="deepdive", slide_format="html", audio_bytes=new_ru
+            )
+            b_en_v2 = make_raw_bundle(
+                root / "v2-en", bundle_id="demo-en", lang="en", mode="deck", slide_format="html"
+            )
+            deleted: list[str] = []
+
+            def fake_delete(obj_key, **_kwargs):
+                deleted.append(obj_key)
+                return True
+
+            with (
+                mock.patch.object(self.mod, "upload_to_r2", return_value=True),
+                mock.patch.object(self.mod, "delete_from_r2", side_effect=fake_delete),
+            ):
+                # With --keep-old nothing is deleted
+                res_keep = self.mod.import_slidecast(
+                    [b_ru_v2, b_en_v2], slidecast_dir=out_dir, name="demo", keep_old=True, dry_run=True
+                )
+                self.assertEqual(res_keep.deleted_objects, ())
+                self.assertEqual(deleted, [])
+
+                # Default update deletes old_ru_key ONLY (preserves old_en_key used by 'other')
+                res_upd = self.mod.import_slidecast([b_ru_v2, b_en_v2], slidecast_dir=out_dir, name="demo")
+                self.assertEqual(res_upd.uploaded_objects, (new_ru_key,))
+                self.assertEqual(res_upd.deleted_objects, (old_ru_key,))
+                self.assertEqual(deleted, [old_ru_key])
+                self.assertNotIn(old_en_key, deleted)
+
     # --- Edge Cases ---
 
     def test_dry_run_writes_nothing_and_check_cors_parses_headers(self):
