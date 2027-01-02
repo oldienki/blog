@@ -22,6 +22,10 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+.idea_modules/
+!*.iml
+!.idea/*.iml
+!.idea/modules.xml
 
 # pagefind
 public/pagefind
