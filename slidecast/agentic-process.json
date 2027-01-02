@@ -13,7 +13,7 @@
   ],
   "langs": {
     "en": {
-      "mode": "deck",
+      "mode": "deepdive",
       "title": "The Agentic Development Process",
       "subtitle": "Turning ad-hoc AI coding into a repeatable engineering workflow",
       "slides": [
@@ -93,38 +93,100 @@
       "chapters": [
         {
           "index": 1,
-          "id": "problem.md",
+          "id": "intro.md",
           "title": "Why Structure Matters",
-          "slide_id": "problem.md#1"
+          "slide_id": "title",
+          "start_ms": 0,
+          "end_ms": 58015
         },
         {
           "index": 2,
           "id": "lifecycle.md",
-          "title": "Lifecycle & Rigor",
-          "slide_id": "lifecycle.md#1"
+          "title": "Lifecycle & Setup",
+          "slide_id": "lifecycle.md#1",
+          "start_ms": 58015,
+          "end_ms": 157507
         },
         {
           "index": 3,
-          "id": "setup.md",
-          "title": "Repository Setup",
-          "slide_id": "setup.md#1"
-        },
-        {
-          "index": 4,
           "id": "execution.md",
-          "title": "Execution & Review",
-          "slide_id": "execution.md#1"
+          "title": "Execution & Trade-offs",
+          "slide_id": "execution.md#1",
+          "start_ms": 157507,
+          "end_ms": 257987
+        }
+      ],
+      "speakers": [
+        {
+          "name": "Hannah",
+          "role": "Host"
         },
         {
-          "index": 5,
-          "id": "tradeoffs.md",
-          "title": "Trade-offs & Tools",
-          "slide_id": "tradeoffs.md#1"
+          "name": "Michael",
+          "role": "Expert"
+        }
+      ],
+      "audio": {
+        "object": "b19c13cbfe19e7afdfdb1d4c344ac24b886e445508439d735ff64b78b4f476bf.m4a",
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 1,
+        "duration_ms": 257987
+      },
+      "subtitles_vtt": "WEBVTT\n\n00:00:00.000 --> 00:00:09.175\n<v Hannah>Hi, I'm Hannah! Today we are walking through the agentic development process —\na structured way to turn fast AI coding sessions into predictable engineering.\n\n00:00:09.175 --> 00:00:13.909\n<v Hannah>Joining me is Michael, who knows the framework's docs and source code inside\nout.\n\n00:00:14.069 --> 00:00:21.643\n<v Michael>Thanks, Hannah! Glad to be here — I will unpack what actually happens under\nthe hood so every rule feels concrete rather than abstract.\n\n00:00:21.803 --> 00:00:28.203\n<v Hannah>Let's start with the core problem from our guide. Why do ad-hoc AI coding\nsessions fall apart so predictably?\n\n00:00:28.363 --> 00:00:38.058\n<v Michael>Five failure modes repeat across almost every team: jumping into file edits\nbefore scope is agreed, losing decisions across context resets, thrashing in\n\n00:00:38.058 --> 00:00:47.499\n<v Michael>speculative fix loops that weaken tests, missing boundary bugs during single-\npass self-reviews, and letting architecture docs drift from live code.\n\n00:00:47.659 --> 00:00:56.107\n<v Hannah>And the framework counters all five with three core pillars — progressive\ncommitment, disk-backed state, and automated guardrails. Let's see how those\n\n00:00:56.107 --> 00:00:57.515\n<v Hannah>stages actually play out.\n\n00:00:58.015 --> 00:01:07.197\n<v Hannah>The guide lays out a four-stage lifecycle: sketch, proposal, validation, and\nimplementation, ending with a docs sync. Michael, what makes the validation\n\n00:01:07.197 --> 00:01:09.855\n<v Hannah>stage so different from just reading a spec?\n\n00:01:10.015 --> 00:01:19.314\n<v Michael>Great question, Hannah. Validation checks every cited file, function name, and\ninvariant against the live repository, then runs our document linter to\n\n00:01:19.314 --> 00:01:29.047\n<v Michael>compute a SHA256 fingerprint of the proposal body. If another commit edits any\nreferenced source file before planning starts, the linter flags the validation\n\n00:01:29.047 --> 00:01:30.473\n<v Michael>as stale automatically.\n\n00:01:30.633 --> 00:01:34.217\n<v Hannah>So no agent starts coding against an outdated specification.\n\n00:01:34.297 --> 00:01:42.683\n<v Hannah>Now, a reader might worry this feels heavy for a tiny bug fix. The guide\nhighlights right-sized rigor — how does it decide how much process a change\n\n00:01:42.683 --> 00:01:43.193\n<v Hannah>deserves?\n\n00:01:43.353 --> 00:01:52.931\n<v Michael>It splits work into three tiers: Trivial, Minor, and Standard. Typos, doc\nedits, or a localized fix up to ten lines take the Trivial Path — confirm with\n\n00:01:52.931 --> 00:01:56.900\n<v Michael>the user, add a regression test, run the fast gate, and commit.\n\n00:01:57.060 --> 00:01:59.023\n<v Hannah>And when does the safety net override that?\n\n00:01:59.183 --> 00:02:09.422\n<v Michael>Whenever a change touches a high-risk category — authentication, public APIs,\nschemas, concurrency, or infrastructure. Risk Override automatically promotes\n\n00:02:09.422 --> 00:02:14.244\n<v Michael>even a five-line edit to a full Standard plan with stricter verification.\n\n00:02:14.404 --> 00:02:17.177\n<v Hannah>What does onboarding look like for an existing repository?\n\n00:02:17.337 --> 00:02:26.761\n<v Michael>One idempotent bootstrap command links the master router, registers every\nskill for local AI clients, creates the gitignored project folder for local\n\n00:02:26.761 --> 00:02:36.627\n<v Michael>plans, and scaffolds a project notes file. You never fork generic rules inside\nthe framework — repo-specific build and test commands live cleanly in project\n\n00:02:36.627 --> 00:02:37.007\n<v Michael>notes.\n\n00:02:37.507 --> 00:02:43.288\n<v Hannah>Once a validated proposal enters implementation, what keeps an agent\ndisciplined task by task?\n\n00:02:43.448 --> 00:02:52.550\n<v Michael>First, each Git branch allows at most one active local plan, stored outside\nGit history so resumed sessions pick up right where work paused without\n\n00:02:52.550 --> 00:03:01.837\n<v Michael>polluting commits. Second, every executable task requires Testing Triad\ncoverage — happy path, edge cases, and negative cases — checked through tiered\n\n00:03:01.837 --> 00:03:04.995\n<v Michael>gates from fast package tests up to the full build.\n\n00:03:05.155 --> 00:03:06.819\n<v Hannah>And if a fix still fails twice?\n\n00:03:06.979 --> 00:03:16.363\n<v Michael>The circuit breaker halts execution, marks the task blocked, and returns\ncontrol to the user. Baseline or host environment issues are classified\n\n00:03:16.363 --> 00:03:21.251\n<v Michael>separately so a flaky tool never burns the two-retry implementation budget.\n\n00:03:21.411 --> 00:03:26.595\n<v Hannah>Earlier you mentioned self-review blindness. How does Phase Five catch what a\nsingle pass misses?\n\n00:03:26.755 --> 00:03:36.232\n<v Michael>Instead of asking one pass to approve its own diff, the review splits into\nspecialist roles — security, concurrency, systems architecture, and process\n\n00:03:36.232 --> 00:03:45.772\n<v Michael>safety — optionally running parallel subagents with clean context. In our real\nruns, that caught subtle sanitizer and path-validation edge cases before\n\n00:03:45.772 --> 00:03:49.752\n<v Michael>archival, while the linter enforces zero broken proposal links.\n\n00:03:49.912 --> 00:03:53.645\n<v Hannah>To wrap up, Michael — what is the honest trade-off of adopting this process?\n\n00:03:53.805 --> 00:04:03.188\n<v Michael>You invest a few minutes up front to validate specs and keep permanent docs\nfree of links to temporary proposals, Hannah. In return, links never rot,\n\n00:04:03.188 --> 00:04:12.382\n<v Michael>resumed sessions stay aligned, and the same skill structure scales beyond\ncoding to articles, multilingual slidecasts, local audio deep dives, and\n\n00:04:12.382 --> 00:04:13.389\n<v Michael>binary analysis.\n\n00:04:13.549 --> 00:04:17.987\n<v Hannah>Clear, grounded, and repeatable. Thanks Michael — and thanks everyone for\nlistening!\n",
+      "timeline": [
+        {
+          "start_ms": 0,
+          "end_ms": 21643,
+          "slide_id": "title",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 21643,
+          "end_ms": 58015,
+          "slide_id": "problem.md#1",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 58015,
+          "end_ms": 94217,
+          "slide_id": "lifecycle.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 94217,
+          "end_ms": 134244,
+          "slide_id": "lifecycle.md#2",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 134244,
+          "end_ms": 157507,
+          "slide_id": "setup.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 157507,
+          "end_ms": 201251,
+          "slide_id": "execution.md#1",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 201251,
+          "end_ms": 229752,
+          "slide_id": "execution.md#2",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 229752,
+          "end_ms": 257987,
+          "slide_id": "tradeoffs.md#1",
+          "chapter_index": 3
         }
       ]
     },
     "ru": {
-      "mode": "deck",
+      "mode": "deepdive",
       "title": "Процесс агентной разработки",
       "subtitle": "Как превратить хаотичные AI-сессии в воспроизводимый инженерный цикл",
       "slides": [
@@ -204,40 +266,102 @@
       "chapters": [
         {
           "index": 1,
-          "id": "problem.md",
+          "id": "intro.md",
           "title": "Зачем нужна структура",
-          "slide_id": "problem.md#1"
+          "slide_id": "title",
+          "start_ms": 0,
+          "end_ms": 58560
         },
         {
           "index": 2,
           "id": "lifecycle.md",
-          "title": "Жизненный цикл и тиры",
-          "slide_id": "lifecycle.md#1"
+          "title": "Цикл и подключение",
+          "slide_id": "lifecycle.md#1",
+          "start_ms": 58560,
+          "end_ms": 164040
         },
         {
           "index": 3,
-          "id": "setup.md",
-          "title": "Подключение к проекту",
-          "slide_id": "setup.md#1"
-        },
-        {
-          "index": 4,
           "id": "execution.md",
-          "title": "Реализация и ревью",
-          "slide_id": "execution.md#1"
+          "title": "Реализация и компромиссы",
+          "slide_id": "execution.md#1",
+          "start_ms": 164040,
+          "end_ms": 261940
+        }
+      ],
+      "speakers": [
+        {
+          "name": "Оксана",
+          "role": "Ведущая"
         },
         {
-          "index": 5,
-          "id": "tradeoffs.md",
-          "title": "Компромиссы и инструменты",
-          "slide_id": "tradeoffs.md#1"
+          "name": "Евгений",
+          "role": "Эксперт"
+        }
+      ],
+      "audio": {
+        "object": "2ad181f0b5c67a42e6f47f89377c77cd9e77b51ff0be03dcefd2b4938c1cb5e7.m4a",
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 1,
+        "duration_ms": 261940
+      },
+      "subtitles_vtt": "WEBVTT\n\n00:00:00.000 --> 00:00:09.048\n<v Оксана>Привет, я Оксана! Сегодня разбираем процесс агентной разработки — как\nпревратить быстрые сессии с AI в предсказуемый инженерный цикл. Со мной\n\n00:00:09.048 --> 00:00:13.540\n<v Оксана>Евгений, который знает документацию и исходный код фреймворка изнутри.\n\n00:00:13.700 --> 00:00:22.380\n<v Евгений>Привет, Оксана! Рад помочь — расскажу, как всё устроено под капотом, чтобы за\nкаждым правилом была видна реальная механика, а не сухая теория.\n\n00:00:22.540 --> 00:00:30.160\n<v Оксана>Начнём с главной проблемы из нашего руководства. Почему стихийные сессии с AI\nломаются так предсказуемо?\n\n00:00:30.320 --> 00:00:39.152\n<v Евгений>Повторяются пять одних и тех же сбоев: агент начинает править файлы до\nсогласования границ, теряет решения при сбросе контекста, попадает в циклы\n\n00:00:39.152 --> 00:00:46.400\n<v Евгений>правок с ослаблением тестов, пропускает граничные баги при однопроходном\nсаморевью и оставляет документацию устаревшей.\n\n00:00:46.560 --> 00:00:55.591\n<v Оксана>И фреймворк закрывает их тремя опорами: пошаговой фиксацией решений,\nсостоянием на диске и жёсткими автоматическими предохранителями. Давай\n\n00:00:55.591 --> 00:00:58.060\n<v Оксана>посмотрим, как это работает по этапам.\n\n00:00:58.560 --> 00:01:08.474\n<v Оксана>В основе лежит цикл из четырёх этапов — скетч, пропозал, валидация и\nреализация с обновлением документации. Евгений, чем валидация отличается от\n\n00:01:08.474 --> 00:01:10.540\n<v Оксана>обычного чтения спеки глазами?\n\n00:01:10.700 --> 00:01:20.254\n<v Евгений>Хороший вопрос, Оксана. На этапе валидации агент сверяет каждый упомянутый\nфайл, имя функции и инвариант с живым репозиторием, а линтер документации\n\n00:01:20.254 --> 00:01:29.744\n<v Евгений>вычисляет отпечаток SHA256 тела пропозала. Если до начала работы в ветке\nизменился хотя бы один упомянутый исходник, линтер автоматически подсветит\n\n00:01:29.744 --> 00:01:31.100\n<v Евгений>устаревшую валидацию.\n\n00:01:31.260 --> 00:01:35.640\n<v Оксана>То есть агент просто не сможет начать писать код по устаревшей спецификации.\n\n00:01:35.720 --> 00:01:44.760\n<v Оксана>Но у читателя сразу возникает вопрос: неужели ради мелкого бага нужно\nпроходить всю эту цепочку? В руководстве описана масштабируемая строгость —\n\n00:01:44.760 --> 00:01:45.820\n<v Оксана>как она работает?\n\n00:01:45.980 --> 00:01:55.318\n<v Евгений>Все изменения делятся на три уровня: тривиальный, малый и стандартный.\nОпечатки, правки документации и локальные фиксы до десяти строк идут по\n\n00:01:55.318 --> 00:02:01.500\n<v Евгений>тривиальному пути: подтверждение пользователя, регрессионный тест, быстрый\nгейт и один коммит.\n\n00:02:01.660 --> 00:02:05.600\n<v Оксана>А когда включается жёсткая защита?\n\n00:02:05.760 --> 00:02:15.951\n<v Евгений>Как только правка затрагивает критическую область — безопасность, публичный\nAPI, схемы данных, конкурентность или инфраструктуру. Правило Risk Override\n\n00:02:15.951 --> 00:02:21.080\n<v Евгений>автоматически повышает даже пятистрочный фикс до полного стандартного плана.\n\n00:02:21.240 --> 00:02:24.380\n<v Оксана>Как всё это подключается к уже существующему проекту?\n\n00:02:24.540 --> 00:02:34.106\n<v Евгений>Одна идемпотентная команда bootstrap создаёт симлинк главного роутера,\nрегистрирует скиллы для AI-клиентов, готовит локальную папку для планов вне\n\n00:02:34.106 --> 00:02:43.540\n<v Евгений>Git и создаёт файл проектных заметок. Общие правила фреймворка не форкают —\nвсе команды сборки и особенности проекта живут в проектных заметках.\n\n00:02:44.040 --> 00:02:49.900\n<v Оксана>Когда валидированный пропозал уходит в реализацию, что удерживает агента в\nрамках от задачи к задаче?\n\n00:02:50.060 --> 00:02:59.432\n<v Евгений>Во-первых, на ветке может быть только один активный локальный план вне истории\nGit — новая сессия спокойно продолжает с незавершённой задачи, не засоряя\n\n00:02:59.432 --> 00:03:08.988\n<v Евгений>коммиты. Во-вторых, каждая задача требует покрытия по схеме Triad — основной,\nграничный и негативный сценарии — с проверкой по ступенчатым гейтам до полной\n\n00:03:08.988 --> 00:03:09.420\n<v Евгений>сборки.\n\n00:03:09.580 --> 00:03:13.480\n<v Оксана>А если исправление всё равно дважды не прошло?\n\n00:03:13.640 --> 00:03:23.109\n<v Евгений>Срабатывает circuit breaker: выполнение останавливается, задача помечается\nзаблокированной, и управление возвращается разработчику. При этом сбои\n\n00:03:23.109 --> 00:03:27.680\n<v Евгений>окружения классифицируются отдельно и не тратят лимит из двух попыток.\n\n00:03:27.840 --> 00:03:33.260\n<v Оксана>Ты упоминал слепоту саморевью. Как пятая фаза ловит то, что пропускает обычный\nпроход?\n\n00:03:33.420 --> 00:03:41.964\n<v Евгений>Вместо одного общего взгляда дифф разбирают специализированные роли —\nбезопасность, конкурентность, системная архитектура и безопасность процессов,\n\n00:03:41.964 --> 00:03:50.799\n<v Евгений>причём их можно запускать в параллельных субагентах с чистым контекстом. На\nреальных прогонах это ловило тонкие баги санитайзера и проверки путей ещё до\n\n00:03:50.799 --> 00:03:51.380\n<v Евгений>архивации.\n\n00:03:51.540 --> 00:03:55.840\n<v Оксана>И под конец, Евгений — в чём главный компромисс такого подхода?\n\n00:03:56.000 --> 00:04:05.397\n<v Евгений>Несколько минут на старте уходят на валидацию спека и правило никогда не\nссылаться из постоянных доков на временные пропозалы, Оксана. Зато ссылки не\n\n00:04:05.397 --> 00:04:14.920\n<v Евгений>тухнут, сессии бесшовно продолжаются, а та же дисциплина скиллов работает для\nстатей, многоязычных слайдкэстов, локальной озвучки и анализа бинарников.\n\n00:04:15.080 --> 00:04:21.940\n<v Оксана>Чётко, структурно и по делу. Спасибо, Евгений, и спасибо всем, кто слушал!\n",
+      "timeline": [
+        {
+          "start_ms": 0,
+          "end_ms": 22380,
+          "slide_id": "title",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 22380,
+          "end_ms": 58560,
+          "slide_id": "problem.md#1",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 58560,
+          "end_ms": 95640,
+          "slide_id": "lifecycle.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 95640,
+          "end_ms": 141080,
+          "slide_id": "lifecycle.md#2",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 141080,
+          "end_ms": 164040,
+          "slide_id": "setup.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 164040,
+          "end_ms": 207680,
+          "slide_id": "execution.md#1",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 207680,
+          "end_ms": 231380,
+          "slide_id": "execution.md#2",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 231380,
+          "end_ms": 261940,
+          "slide_id": "tradeoffs.md#1",
+          "chapter_index": 3
         }
       ]
     },
     "es": {
-      "mode": "deck",
+      "mode": "deepdive",
       "title": "El proceso de desarrollo agéntico",
-      "subtitle": "De sesiones ad-hoc con IA a un flujo de ingeniería repetible",
+      "subtitle": "De sesiones improvisadas con IA a ingeniería repetible",
       "slides": [
         {
           "id": "title",
@@ -315,33 +439,95 @@
       "chapters": [
         {
           "index": 1,
-          "id": "problem.md",
+          "id": "intro.md",
           "title": "Por qué importa la estructura",
-          "slide_id": "problem.md#1"
+          "slide_id": "title",
+          "start_ms": 0,
+          "end_ms": 56841
         },
         {
           "index": 2,
           "id": "lifecycle.md",
-          "title": "Ciclo de vida y rigor",
-          "slide_id": "lifecycle.md#1"
+          "title": "Ciclo de vida y conexión",
+          "slide_id": "lifecycle.md#1",
+          "start_ms": 56841,
+          "end_ms": 154328
         },
         {
           "index": 3,
-          "id": "setup.md",
-          "title": "Configuración del repositorio",
-          "slide_id": "setup.md#1"
-        },
-        {
-          "index": 4,
           "id": "execution.md",
-          "title": "Ejecución y revisión",
-          "slide_id": "execution.md#1"
+          "title": "Ejecución y compromisos",
+          "slide_id": "execution.md#1",
+          "start_ms": 154328,
+          "end_ms": 245848
+        }
+      ],
+      "speakers": [
+        {
+          "name": "Blanca",
+          "role": "Anfitriona"
         },
         {
-          "index": 5,
-          "id": "tradeoffs.md",
-          "title": "Compromisos y herramientas",
-          "slide_id": "tradeoffs.md#1"
+          "name": "Alejandro",
+          "role": "Experto"
+        }
+      ],
+      "audio": {
+        "object": "8907da5e1ae9f57251c924ab40775a1835a14269d45581043562e3333ad5cf6c.m4a",
+        "codec": "aac",
+        "sample_rate": 48000,
+        "channels": 1,
+        "duration_ms": 245848
+      },
+      "subtitles_vtt": "WEBVTT\n\n00:00:00.000 --> 00:00:09.404\n<v Blanca>¡Hola, soy Blanca! Hoy recorremos el proceso de desarrollo agéntico: una forma\nestructurada de convertir sesiones rápidas con IA en ingeniería repetible. Me\n\n00:00:09.404 --> 00:00:14.528\n<v Blanca>acompaña Alejandro, que conoce a fondo la documentación y el código fuente del\nmarco.\n\n00:00:14.688 --> 00:00:21.728\n<v Alejandro>¡Hola, Blanca! Encantado de estar aquí — explicaré qué ocurre bajo el capó\npara que cada regla tenga sentido práctico y concreto.\n\n00:00:21.888 --> 00:00:28.992\n<v Blanca>Empecemos por el problema central de nuestra guía. ¿Por qué fallan de forma\ntan predecible las sesiones improvisadas con IA?\n\n00:00:29.152 --> 00:00:37.636\n<v Alejandro>Se repiten cinco fallos en casi todos los equipos: editar archivos antes de\nacordar el alcance, perder decisiones tras reinicios de contexto, caer en\n\n00:00:37.636 --> 00:00:46.176\n<v Alejandro>bucles de parches que debilitan los tests, omitir errores de frontera en\nautorrevisiones de un solo paso y dejar que la documentación se desactualice.\n\n00:00:46.336 --> 00:00:55.562\n<v Blanca>Y el marco responde con tres pilares: compromiso progresivo, estado\npersistente en disco y barreras automáticas. Veamos cómo funciona el ciclo\n\n00:00:55.562 --> 00:00:56.341\n<v Blanca>paso a paso.\n\n00:00:56.841 --> 00:01:05.790\n<v Blanca>La guía plantea cuatro etapas: sketch, proposal, validación e implementación,\ncerrando con la sincronización documental. Alejandro, ¿qué hace que la\n\n00:01:05.790 --> 00:01:09.599\n<v Blanca>validación sea tan distinta de simplemente releer un documento?\n\n00:01:09.759 --> 00:01:18.668\n<v Alejandro>Buena pregunta, Blanca. La validación contrasta cada archivo, función e\ninvariante citado con el repositorio vivo, y luego el linter calcula una\n\n00:01:18.668 --> 00:01:28.011\n<v Alejandro>huella SHA256 del cuerpo del proposal. Si otro commit toca cualquiera de esos\narchivos antes de planificar, el linter marca la validación como obsoleta\n\n00:01:28.011 --> 00:01:29.001\n<v Alejandro>automáticamente.\n\n00:01:29.161 --> 00:01:33.791\n<v Blanca>Así ningún agente empieza a programar sobre una especificación desfasada.\n\n00:01:33.871 --> 00:01:42.919\n<v Blanca>Ahora bien, alguien podría pensar que esto es excesivo para un arreglo mínimo.\nLa guía habla de rigor proporcional: ¿cómo decide cuánta estructura necesita\n\n00:01:42.919 --> 00:01:43.620\n<v Blanca>cada cambio?\n\n00:01:43.780 --> 00:01:52.224\n<v Alejandro>Divide el trabajo en tres niveles: Trivial, Minor y Standard. Erratas, mejoras\nde documentación y correcciones locales de hasta diez líneas usan el camino\n\n00:01:52.224 --> 00:01:57.817\n<v Alejandro>trivial: confirmar con el usuario, añadir un test de regresión, pasar la\npuerta rápida y hacer commit.\n\n00:01:57.977 --> 00:02:00.089\n<v Blanca>¿Y cuándo salta el freno de seguridad?\n\n00:02:00.249 --> 00:02:08.835\n<v Alejandro>En cuanto un cambio toca una categoría de alto riesgo: autenticación, APIs\npúblicas, esquemas, concurrencia o infraestructura. Risk Override promueve\n\n00:02:08.835 --> 00:02:12.580\n<v Alejandro>automáticamente incluso cinco líneas a un plan Standard completo.\n\n00:02:12.740 --> 00:02:16.217\n<v Blanca>¿Cómo se integra todo esto en un repositorio que ya existe?\n\n00:02:16.377 --> 00:02:25.017\n<v Alejandro>Un único comando idempotente enlaza el enrutador principal, registra todos los\nskills en los clientes locales, crea la carpeta local sin versionar para\n\n00:02:25.017 --> 00:02:33.828\n<v Alejandro>planes y genera las notas del proyecto. Nunca bifurcas las reglas genéricas\ndel marco: los comandos y particularidades viven limpios en las notas locales.\n\n00:02:34.328 --> 00:02:40.728\n<v Blanca>Una vez que el proposal validado entra en implementación, ¿qué mantiene\ndisciplinado al agente tarea tras tarea?\n\n00:02:40.888 --> 00:02:49.728\n<v Alejandro>Primero, cada rama de Git permite como máximo un plan local activo fuera del\nhistorial, de modo que una sesión nueva retoma justo donde quedó sin ensuciar\n\n00:02:49.728 --> 00:02:58.051\n<v Alejandro>commits. Segundo, cada tarea ejecutable exige cobertura Triad — caso feliz,\nbordes y casos negativos — verificada en puertas escalonadas hasta la\n\n00:02:58.051 --> 00:02:59.256\n<v Alejandro>compilación completa.\n\n00:02:59.416 --> 00:03:01.741\n<v Blanca>¿Y si un arreglo falla dos veces seguidas?\n\n00:03:01.901 --> 00:03:10.381\n<v Alejandro>Salta el circuit breaker: detiene la ejecución, marca la tarea como bloqueada\ny devuelve el control al desarrollador. Además, los fallos de entorno se\n\n00:03:10.381 --> 00:03:14.339\n<v Alejandro>clasifican aparte para no gastar los dos reintentos de implementación.\n\n00:03:14.499 --> 00:03:19.256\n<v Blanca>Antes mencionaste la ceguera de la autorrevisión. ¿Cómo la resuelve la fase\ncinco?\n\n00:03:19.416 --> 00:03:27.932\n<v Alejandro>En lugar de pedir a un solo paso que apruebe su propio parche, la revisión se\ndivide en roles especialistas — seguridad, concurrencia, arquitectura de\n\n00:03:27.932 --> 00:03:36.335\n<v Alejandro>sistemas y seguridad de procesos — incluso con subagentes en paralelo y\ncontexto limpio. En ejecuciones reales detectó huecos sutiles de saneamiento\n\n00:03:36.335 --> 00:03:37.357\n<v Alejandro>antes de archivar.\n\n00:03:37.517 --> 00:03:42.040\n<v Blanca>Para cerrar, Alejandro: ¿cuál es el compromiso honesto de adoptar este flujo?\n\n00:03:42.200 --> 00:03:51.185\n<v Alejandro>Inviertes unos minutos al inicio validando especificaciones y evitando enlaces\na proposals temporales desde la documentación permanente, Blanca. A cambio,\n\n00:03:51.185 --> 00:03:59.996\n<v Alejandro>nunca hay enlaces rotos, las sesiones se retoman sin fricción y la misma\ndisciplina escala a artículos, slidecasts multilingües, audio local y análisis\n\n00:03:59.996 --> 00:04:00.696\n<v Alejandro>de binarios.\n\n00:04:00.856 --> 00:04:05.848\n<v Blanca>Claro, práctico y repetible. ¡Gracias Alejandro, y gracias a todos por\nescuchar!\n",
+      "timeline": [
+        {
+          "start_ms": 0,
+          "end_ms": 21728,
+          "slide_id": "title",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 21728,
+          "end_ms": 56841,
+          "slide_id": "problem.md#1",
+          "chapter_index": 1
+        },
+        {
+          "start_ms": 56841,
+          "end_ms": 93791,
+          "slide_id": "lifecycle.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 93791,
+          "end_ms": 132580,
+          "slide_id": "lifecycle.md#2",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 132580,
+          "end_ms": 154328,
+          "slide_id": "setup.md#1",
+          "chapter_index": 2
+        },
+        {
+          "start_ms": 154328,
+          "end_ms": 194339,
+          "slide_id": "execution.md#1",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 194339,
+          "end_ms": 217357,
+          "slide_id": "execution.md#2",
+          "chapter_index": 3
+        },
+        {
+          "start_ms": 217357,
+          "end_ms": 245848,
+          "slide_id": "tradeoffs.md#1",
+          "chapter_index": 3
         }
       ]
     }

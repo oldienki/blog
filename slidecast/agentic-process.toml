@@ -15,16 +15,22 @@ ru = "Процесс агентной разработки"
 es = "El proceso de desarrollo agéntico"
 
 [langs.en]
-mode = "deck"
+mode = "deepdive"
 slide_count = 8
-has_subtitles = false
+audio = "b19c13cbfe19e7afdfdb1d4c344ac24b886e445508439d735ff64b78b4f476bf.m4a"
+duration_ms = 257987
+has_subtitles = true
 
 [langs.ru]
-mode = "deck"
+mode = "deepdive"
 slide_count = 8
-has_subtitles = false
+audio = "2ad181f0b5c67a42e6f47f89377c77cd9e77b51ff0be03dcefd2b4938c1cb5e7.m4a"
+duration_ms = 261940
+has_subtitles = true
 
 [langs.es]
-mode = "deck"
+mode = "deepdive"
 slide_count = 8
-has_subtitles = false
+audio = "8907da5e1ae9f57251c924ab40775a1835a14269d45581043562e3333ad5cf6c.m4a"
+duration_ms = 245848
+has_subtitles = true
