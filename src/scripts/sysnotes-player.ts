@@ -231,7 +231,8 @@ const SHADOW_TEMPLATE = `
     color: var(--foreground, #282728);
     font-family: var(--font-app, ui-monospace, monospace);
   }
-  :host(:fullscreen) {
+  :host(:fullscreen),
+  :host([data-pseudo-fs]) {
     background: var(--background, #fdfdfd);
     width: 100vw;
     height: 100dvh;
@@ -241,10 +242,16 @@ const SHADOW_TEMPLATE = `
     justify-content: center;
     align-items: center;
   }
+  :host([data-pseudo-fs]) {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+  }
   .fs-shell {
     width: 100%;
   }
-  :host(:fullscreen) .fs-shell {
+  :host(:fullscreen) .fs-shell,
+  :host([data-pseudo-fs]) .fs-shell {
     width: 100%;
     height: 100%;
     display: flex;
@@ -252,7 +259,8 @@ const SHADOW_TEMPLATE = `
     justify-content: center;
     align-items: center;
   }
-  :host(:fullscreen) .player {
+  :host(:fullscreen) .player,
+  :host([data-pseudo-fs]) .player {
     width: min(100%, calc((100dvh - 110px) * 16 / 9));
     margin: auto;
   }
@@ -280,7 +288,7 @@ const SHADOW_TEMPLATE = `
     display: flex;
     flex-direction: column;
     padding: 4.2cqw 5cqw 3.2cqw;
-    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-inter, Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
     font-size: 1.85cqw;
     line-height: 1.5;
     overflow: hidden;
@@ -320,7 +328,7 @@ const SHADOW_TEMPLATE = `
     --sc-err-brd: #f85149;
   }
   .sc-slide.sc-compact { font-size: 1.56cqw; line-height: 1.42; }
-  .sc-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .sc-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
   .sc-slide.sc-lead .sc-body { justify-content: center; align-items: center; text-align: center; }
   .sc-slide.sc-section .sc-body { justify-content: center; }
   .sc-slide h1 { font-size: 3cqw; line-height: 1.2; font-weight: 700; color: var(--sc-fg-heading); margin: 0 0 1.4cqw; padding-bottom: 0.7cqw; border-bottom: 1.5px solid var(--sc-border); }
@@ -386,7 +394,8 @@ const SHADOW_TEMPLATE = `
     overflow: hidden;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   }
-  :host(:fullscreen) .sub-overlay.visible {
+  :host(:fullscreen) .sub-overlay.visible,
+  :host([data-pseudo-fs]) .sub-overlay.visible {
     display: block;
   }
   .progress-row {
@@ -629,11 +638,43 @@ export class SysNotesPlayer extends HTMLElement {
     this.teardownPlayback();
   };
 
-  private readonly onFullscreenChange = () => {
-    const isFs = document.fullscreenElement === this;
+  private pseudoFs = false;
+
+  private readonly onPseudoFsKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape" && this.pseudoFs) {
+      ev.preventDefault();
+      this.setPseudoFullscreen(false);
+    }
+  };
+
+  private isFullscreenActive(): boolean {
+    return document.fullscreenElement === this || this.pseudoFs;
+  }
+
+  private syncFullscreenButton(): void {
+    const isFs = this.isFullscreenActive();
     const t = this.labels();
     this.btnFs.textContent = isFs ? t.exitFullscreen : t.fullscreen;
     this.btnFs.setAttribute("aria-pressed", String(isFs));
+  }
+
+  private setPseudoFullscreen(active: boolean): void {
+    if (this.pseudoFs === active) return;
+    this.pseudoFs = active;
+    if (active) {
+      this.setAttribute("data-pseudo-fs", "");
+      document.documentElement.style.overflow = "hidden";
+      window.addEventListener("keydown", this.onPseudoFsKeyDown);
+    } else {
+      this.removeAttribute("data-pseudo-fs");
+      document.documentElement.style.overflow = "";
+      window.removeEventListener("keydown", this.onPseudoFsKeyDown);
+    }
+    this.syncFullscreenButton();
+  }
+
+  private readonly onFullscreenChange = () => {
+    this.syncFullscreenButton();
   };
 
   constructor() {
@@ -734,6 +775,9 @@ export class SysNotesPlayer extends HTMLElement {
     if (document.fullscreenElement === this) {
       void document.exitFullscreen?.().catch(() => {});
     }
+    if (this.pseudoFs) {
+      this.setPseudoFullscreen(false);
+    }
   }
 
   private labels(): PlayerLabels {
@@ -750,8 +794,7 @@ export class SysNotesPlayer extends HTMLElement {
     this.btnSpeed.setAttribute("aria-label", t.speed);
     this.btnCc.setAttribute("aria-label", t.subtitles);
     this.btnNotes.textContent = t.notes;
-    this.btnFs.textContent =
-      document.fullscreenElement === this ? t.exitFullscreen : t.fullscreen;
+    this.syncFullscreenButton();
   }
 
   private attachControlListeners(): void {
@@ -801,10 +844,20 @@ export class SysNotesPlayer extends HTMLElement {
     });
 
     this.btnFs.addEventListener("click", () => {
+      if (this.pseudoFs) {
+        this.setPseudoFullscreen(false);
+        return;
+      }
       if (document.fullscreenElement === this) {
         void document.exitFullscreen?.().catch(() => {});
+        return;
+      }
+      if (typeof this.requestFullscreen === "function") {
+        void this.requestFullscreen().catch(() => {
+          this.setPseudoFullscreen(true);
+        });
       } else {
-        void this.requestFullscreen?.().catch(() => {});
+        this.setPseudoFullscreen(true);
       }
     });
 

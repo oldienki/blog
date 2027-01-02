@@ -1,7 +1,7 @@
 schema_version = 1
 name = "agentic-process"
 default_lang = "en"
-slide_format = "svg"
+slide_format = "html"
 aspect_ratio = "16:9"
 width = 960
 height = 540

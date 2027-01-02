@@ -8,6 +8,7 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --font-app: var(--font-jetbrains-mono);
+  --font-sans: var(--font-inter);
 }
 
 /* Light theme values */

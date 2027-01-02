@@ -125,7 +125,7 @@ const siteOrigin = Astro.site ?? Astro.url;
     <link rel="canonical" href={canonicalURL} />
     <meta name="generator" content={Astro.generator} />
 
-    <!-- Font -->
+    <!-- Fonts -->
     <Font
       cssVariable="--font-jetbrains-mono"
       preload={[
@@ -135,6 +135,7 @@ const siteOrigin = Astro.site ?? Astro.url;
           : []),
       ]}
     />
+    <Font cssVariable="--font-inter" />
 
     <!-- Primary meta -->
     <title>{title}</title>

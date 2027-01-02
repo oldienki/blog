@@ -88,6 +88,23 @@ export default defineConfig({
       styles: ["normal", "italic"],
       formats: ["woff2"],
     },
+    {
+      name: "Inter",
+      cssVariable: "--font-inter",
+      provider: fontProviders.google(),
+      fallbacks: [
+        "system-ui",
+        "-apple-system",
+        "BlinkMacSystemFont",
+        "Segoe UI",
+        "Roboto",
+        "sans-serif",
+      ],
+      subsets: ["latin", "latin-ext", "cyrillic"],
+      weights: [400, 500, 600, 700],
+      styles: ["normal", "italic"],
+      formats: ["woff2"],
+    },
   ],
   env: {
     schema: {

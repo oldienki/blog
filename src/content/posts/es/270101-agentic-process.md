@@ -13,13 +13,7 @@ Los agentes de IA escriben código rápido, pero las sesiones sin estructura fal
 
 Para convertir el desarrollo asistido por IA en un flujo de ingeniería repetible construí el marco `agentic/`. Debajo tienes un recorrido interactivo en SVG puro (puedes cambiar entre español, inglés y ruso, y se adapta al tema claro u oscuro del blog).
 
-### Variante A: Typst SVG (texto en trazados vectoriales, ~3.4 MB / ~953 KB gzip)
-
-![El proceso de desarrollo agéntico — Typst SVG (trazados)](slidecast:agentic-process)
-
-### Variante B: HTML + SVG en línea (fuentes web nativas + CSS `cqw`, ~172 KB / ~25 KB gzip)
-
-![El proceso de desarrollo agéntico — HTML + SVG en línea (fuentes web)](slidecast:agentic-process-html)
+![El proceso de desarrollo agéntico: ciclo de vida, puertas de verificación y compromisos](slidecast:agentic-process)
 
 ## Tres pilares fundamentales
 
