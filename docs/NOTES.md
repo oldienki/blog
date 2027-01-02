@@ -1,16 +1,18 @@
-## Development
+# Project Notes
 
-When starting the dev server, use background mode:
+## Development Server
 
-```
+Start the Astro dev server in background mode:
+
+```bash
 astro dev --background
 ```
 
 Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
 
-## Documentation
+## Astro Documentation
 
-Full documentation: https://docs.astro.build
+Full documentation: <https://docs.astro.build>
 
 Consult these guides before working on related tasks:
 

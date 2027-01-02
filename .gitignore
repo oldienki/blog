@@ -34,3 +34,12 @@ compose.override.yaml
 
 # raw media sources (only media/*.toml metadata is tracked in git)
 media/src/
+/.agents
+/.claude
+/.astro
+/.vscode
+/skills
+/AGENTS.md
+/agentic
+/project
+
