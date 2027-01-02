@@ -719,12 +719,10 @@ const SHADOW_TEMPLATE = `
     <div class="sub-overlay" aria-live="polite"></div>
   </div>
   <div class="progress-row">
-    <span class="time-cur">00:00</span>
     <div class="progress-track">
       <input type="range" min="0" max="1000" value="0" class="progress-range" aria-label="Seek timeline" />
       <div class="chapter-ticks"></div>
     </div>
-    <span class="time-dur">00:00</span>
   </div>
   <div class="controls">
     <button type="button" class="btn btn-play hidden" aria-label="Play">${ICON_PLAY}</button>
@@ -776,8 +774,6 @@ export class SysNotesPlayer extends HTMLElement {
   private progressRow!: HTMLDivElement;
   private progressInput!: HTMLInputElement;
   private ticksEl!: HTMLDivElement;
-  private timeCurEl!: HTMLSpanElement;
-  private timeDurEl!: HTMLSpanElement;
   private btnPlay!: HTMLButtonElement;
   private btnPrev!: HTMLButtonElement;
   private btnNext!: HTMLButtonElement;
@@ -899,8 +895,6 @@ export class SysNotesPlayer extends HTMLElement {
     this.progressRow = q<HTMLDivElement>(".progress-row");
     this.progressInput = q<HTMLInputElement>(".progress-range");
     this.ticksEl = q<HTMLDivElement>(".chapter-ticks");
-    this.timeCurEl = q<HTMLSpanElement>(".time-cur");
-    this.timeDurEl = q<HTMLSpanElement>(".time-dur");
     this.btnPlay = q<HTMLButtonElement>(".btn-play");
     this.btnPrev = q<HTMLButtonElement>(".btn-prev");
     this.btnNext = q<HTMLButtonElement>(".btn-next");
@@ -1163,7 +1157,6 @@ export class SysNotesPlayer extends HTMLElement {
           ? this.audioEl.duration * 1000
           : (data.audio?.duration_ms ?? 0);
       const curMs = (this.audioEl.currentTime || 0) * 1000;
-      this.timeCurEl.textContent = formatTime(curMs);
       this.updatePlayButtonLabel(curMs);
       if (durMs > 0) {
         this.progressInput.value = String(Math.round((curMs / durMs) * 1000));
@@ -1377,8 +1370,6 @@ export class SysNotesPlayer extends HTMLElement {
     this.ticksEl.replaceChildren();
     if (isDeepDive && data.audio) {
       const durMs = data.audio.duration_ms || 0;
-      this.timeDurEl.textContent = formatTime(durMs);
-      this.timeCurEl.textContent = formatTime(targetMs);
       if (durMs > 0) {
         for (const ch of chapters) {
           if (
