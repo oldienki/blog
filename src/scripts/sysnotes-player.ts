@@ -614,6 +614,11 @@ const SHADOW_TEMPLATE = `
     border-left-color: var(--accent, #006cac);
     background: color-mix(in srgb, var(--accent, #006cac) 12%, var(--background, #fdfdfd));
   }
+  .transcript-row .sub-speaker {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    margin-right: 0;
+  }
   .transcript-ts {
     flex: 0 0 auto;
     font-family: var(--font-app, ui-monospace, monospace);
