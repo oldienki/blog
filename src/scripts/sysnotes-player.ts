@@ -521,9 +521,14 @@ const SHADOW_TEMPLATE = `
     height: 26px;
     padding: 0;
   }
-  .btn-icon svg {
+  .btn-icon svg,
+  .btn-play svg {
     display: block;
     pointer-events: none;
+  }
+  .btn-play {
+    gap: 0.3rem;
+    font-variant-numeric: tabular-nums;
   }
   .btn:hover:not(:disabled) {
     border-color: var(--accent, #006cac);
@@ -722,7 +727,7 @@ const SHADOW_TEMPLATE = `
     <span class="time-dur">00:00</span>
   </div>
   <div class="controls">
-    <button type="button" class="btn btn-icon btn-play hidden" aria-label="Play">${ICON_PLAY}</button>
+    <button type="button" class="btn btn-play hidden" aria-label="Play">${ICON_PLAY}</button>
     <button type="button" class="btn btn-prev">&larr;</button>
     <span class="counter">1 / 1</span>
     <button type="button" class="btn btn-next">&rarr;</button>
@@ -992,7 +997,11 @@ export class SysNotesPlayer extends HTMLElement {
   private updatePlayButtonLabel(): void {
     const t = this.labels();
     const label = this.playing ? t.pause : t.play;
-    this.btnPlay.innerHTML = this.playing ? ICON_PAUSE : ICON_PLAY;
+    const icon = this.playing ? ICON_PAUSE : ICON_PLAY;
+    const durMs = this.activeLangData()?.audio?.duration_ms ?? 0;
+    this.btnPlay.innerHTML =
+      durMs > 0 ? `${icon}<span>${formatTime(durMs)}</span>` : icon;
+    this.btnPlay.classList.toggle("btn-icon", durMs <= 0);
     this.btnPlay.setAttribute("aria-label", label);
     this.btnPlay.title = label;
   }
@@ -1349,8 +1358,7 @@ export class SysNotesPlayer extends HTMLElement {
       }
 
       this.audioEl.pause();
-      // Set crossOrigin BEFORE src so browsers send a CORS request cleanly
-      this.audioEl.crossOrigin = "anonymous";
+      this.audioEl.removeAttribute("crossorigin");
       this.audioEl.src = this.mediaUrl(data.audio.object);
       this.audioEl.playbackRate = SPEED_OPTIONS[this.speedIndex];
       this.updatePlayButtonLabel();
