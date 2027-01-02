@@ -994,14 +994,35 @@ export class SysNotesPlayer extends HTMLElement {
     return LABELS[this.postLang] ?? LABELS.en;
   }
 
-  private updatePlayButtonLabel(): void {
+  private updatePlayButtonLabel(overrideCurMs?: number): void {
     const t = this.labels();
     const label = this.playing ? t.pause : t.play;
     const icon = this.playing ? ICON_PAUSE : ICON_PLAY;
-    const durMs = this.activeLangData()?.audio?.duration_ms ?? 0;
-    this.btnPlay.innerHTML =
-      durMs > 0 ? `${icon}<span>${formatTime(durMs)}</span>` : icon;
-    this.btnPlay.classList.toggle("btn-icon", durMs <= 0);
+    const data = this.activeLangData();
+    const durMs =
+      this.audioEl.duration && Number.isFinite(this.audioEl.duration)
+        ? this.audioEl.duration * 1000
+        : (data?.audio?.duration_ms ?? 0);
+    const hasDur = durMs > 0;
+    const stateKey = `${this.playing ? "1" : "0"}:${hasDur ? "1" : "0"}`;
+    if (this.btnPlay.dataset.playState !== stateKey) {
+      this.btnPlay.dataset.playState = stateKey;
+      this.btnPlay.innerHTML = hasDur
+        ? `${icon}<span class="play-time"></span>`
+        : icon;
+      this.btnPlay.classList.toggle("btn-icon", !hasDur);
+    }
+    if (hasDur) {
+      const curMs =
+        typeof overrideCurMs === "number"
+          ? overrideCurMs
+          : (this.audioEl.currentTime || 0) * 1000;
+      const remText = formatTime(Math.max(0, durMs - curMs));
+      const span = this.btnPlay.querySelector(".play-time");
+      if (span && span.textContent !== remText) {
+        span.textContent = remText;
+      }
+    }
     this.btnPlay.setAttribute("aria-label", label);
     this.btnPlay.title = label;
   }
@@ -1044,6 +1065,7 @@ export class SysNotesPlayer extends HTMLElement {
       if (idx >= 0) this.slideIndex = idx;
       if (data.mode === "deepdive" && typeof ch.start_ms === "number") {
         this.audioEl.currentTime = ch.start_ms / 1000;
+        this.updatePlayButtonLabel(ch.start_ms);
       }
       this.renderSlide();
     });
@@ -1120,6 +1142,19 @@ export class SysNotesPlayer extends HTMLElement {
       this.updatePlayButtonLabel();
     });
 
+    this.audioEl.addEventListener("loadedmetadata", () => {
+      this.updatePlayButtonLabel();
+    });
+
+    this.audioEl.addEventListener("seeked", () => {
+      this.updatePlayButtonLabel();
+    });
+
+    this.audioEl.addEventListener("ended", () => {
+      this.playing = false;
+      this.updatePlayButtonLabel();
+    });
+
     this.audioEl.addEventListener("timeupdate", () => {
       const data = this.activeLangData();
       if (!data) return;
@@ -1129,6 +1164,7 @@ export class SysNotesPlayer extends HTMLElement {
           : (data.audio?.duration_ms ?? 0);
       const curMs = (this.audioEl.currentTime || 0) * 1000;
       this.timeCurEl.textContent = formatTime(curMs);
+      this.updatePlayButtonLabel(curMs);
       if (durMs > 0) {
         this.progressInput.value = String(Math.round((curMs / durMs) * 1000));
       }
@@ -1155,8 +1191,9 @@ export class SysNotesPlayer extends HTMLElement {
           ? this.audioEl.duration
           : (data?.audio?.duration_ms ?? 0) / 1000;
       if (durSec > 0) {
-        this.audioEl.currentTime =
-          (Number(this.progressInput.value) / 1000) * durSec;
+        const nextSec = (Number(this.progressInput.value) / 1000) * durSec;
+        this.audioEl.currentTime = nextSec;
+        this.updatePlayButtonLabel(nextSec * 1000);
       }
     });
 
@@ -1361,7 +1398,7 @@ export class SysNotesPlayer extends HTMLElement {
       this.audioEl.removeAttribute("crossorigin");
       this.audioEl.src = this.mediaUrl(data.audio.object);
       this.audioEl.playbackRate = SPEED_OPTIONS[this.speedIndex];
-      this.updatePlayButtonLabel();
+      this.updatePlayButtonLabel(targetMs);
 
       if (targetMs > 0 || resumePlay) {
         this.audioEl.addEventListener(
@@ -1499,6 +1536,7 @@ export class SysNotesPlayer extends HTMLElement {
       const cue = data.timeline.find(t => t.slide_id === targetId);
       if (cue) {
         this.audioEl.currentTime = cue.start_ms / 1000;
+        this.updatePlayButtonLabel(cue.start_ms);
       }
     }
     this.renderSlide();
